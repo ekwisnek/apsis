@@ -1,0 +1,5 @@
+# Updated synthetic fixture; not provider data
+#JCAT	Satcat	Piece	Type	Name	PLName	LDate	Owner	Manufacturer	Status
+S25544	25544	1998-067A	R------- ----	Synthetic GCAT station	Synthetic alternate	1998 Nov 20	OTHER	TESTBUILDER	O
+A00001	25544	1998-067A	C A	Synthetic attached module	-	1998 Nov 20	MODULE_OWNER	-	-
+S99999	99999	2020-001A	P	Synthetic unmatched	-	2020 Jan 01	-	-	-

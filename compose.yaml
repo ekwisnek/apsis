@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgres://apsis:apsis@db:5432/apsis?sslmode=disable
+      APSIS_SNAPSHOT_DIR: /snapshots
+      # Loopback HTTP development only. Set true when serving behind HTTPS.
+      APSIS_AUTH_COOKIE_SECURE: "${APSIS_AUTH_COOKIE_SECURE:-false}"
+    group_add:
+      - "${APSIS_DATA_GID:-1000}"
+    volumes:
+      - ./data:/data:ro
+      - ./data/raw:/snapshots
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: apsis
+      POSTGRES_PASSWORD: apsis
+      POSTGRES_DB: apsis
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apsis -d apsis"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+volumes:
+  postgres:

@@ -1,0 +1,6 @@
+services:
+  app:
+    environment:
+      APSIS_SCHEDULE_FILE: /etc/apsis/schedules.json
+    volumes:
+      - ./deploy/schedules.json:/etc/apsis/schedules.json:ro

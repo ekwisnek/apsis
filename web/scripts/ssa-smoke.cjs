@@ -1,0 +1,34 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{const browser=await chromium.launch({args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{
+const base=process.env.APSIS_URL||'http://app:8080',dir=process.env.APSIS_ARTIFACTS||'/tmp',page=await browser.newPage({viewport:{width:1600,height:1000},colorScheme:'dark',acceptDownloads:true}),errors=[],external=[];
+page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});await page.route('**/*',route=>{const url=route.request().url();if(url.startsWith('http')&&new URL(url).origin!==new URL(base).origin){external.push(url);return route.abort()}return route.continue()});
+// Small, real, retained catalog subset keeps integration checks bounded. Numeric
+// completeness and fast encounter refinement are checked separately.
+await page.route('**/api/catalog',async route=>{const response=await route.fetch(),all=await response.json(),iss=all.find(r=>r.id===25544),other=all.find(r=>r.id===900),geo=all.find(r=>r.omm.MEAN_MOTION>0.99&&r.omm.MEAN_MOTION<1.01);await route.fulfill({response,json:[iss,other,geo]})});
+await page.goto(base);await page.waitForFunction(()=>/[1-9][0-9,]* propagated/.test(document.querySelector('#render-count').textContent),{},{timeout:60000});await page.locator('#search').fill('25544');await page.locator('#results button').first().click();await page.locator('#analysis-tab').click();assert.equal(await page.locator('.analysis-category').count(),4);assert.equal(await page.locator('[data-tool]').count(),13);
+await page.locator('#investigation-panel > summary').click();await page.locator('#investigation-title').fill('Earth SSA integration');
+const tools=['decay','anomalies','weather','conjunctions','fleets','launches','related','observation','revisit','sources'];
+for(let index=0;index<tools.length;index++){
+ const tool=tools[index];await page.locator(`[data-tool="${tool}"]`).click();const form=page.locator(`#ssa-${tool}-form`);await form.waitFor();
+ if(await page.locator(`#ssa-${tool}-selected`).count())await page.locator(`#ssa-${tool}-selected`).click();
+ if(tool==='revisit'){await page.locator('#ssa-revisit-polygon').fill('[[-76,39],[-74,39],[-74,41],[-76,41],[-76,39]]');await page.locator('#ssa-revisit-grid').fill('2')}
+ if(tool==='observation'){await page.locator('#ssa-observation-latitude').fill('40');await page.locator('#ssa-observation-longitude').fill('-75')}
+ if(await page.locator(`#ssa-${tool}-scope`).count())await page.locator(`#ssa-${tool}-scope`).selectOption('filtered');
+ await form.locator('button[type="submit"]').click();await page.waitForFunction(tool=>/^Completed/.test(document.getElementById(`ssa-${tool}-status`).textContent),tool,{timeout:60000});assert(await page.locator(`#ssa-${tool}-results table`).count()>0,tool+' result table');
+ if(tool==='conjunctions'){assert.match(await page.locator('#ssa-conjunctions-results').textContent(),/No covariance/);assert.match(await page.locator('#ssa-conjunctions-sources').textContent(),/celestrak-socrates/)}
+ if(tool==='weather')assert.match(await page.locator('#ssa-weather-sources').textContent(),/noaa-swpc/);
+ await page.locator('#investigation-capture').click();await page.waitForFunction(n=>document.querySelector('#investigation-run').options.length===n,index+1,{timeout:15000});
+ if(process.env.APSIS_ARTIFACTS&&['conjunctions','weather','fleets'].includes(tool)){await page.locator('#investigation-panel > summary').click();await page.locator(`#ssa-${tool}-status`).scrollIntoViewIfNeeded();await page.screenshot({path:dir+'/ssa-'+tool+'.png'});await page.locator('#investigation-panel > summary').click();}
+}
+const download=page.waitForEvent('download');await page.locator('#investigation-export').click();const file=await download;await file.saveAs(dir+'/earth-ssa.apsis.json');const data=JSON.parse(fs.readFileSync(dir+'/earth-ssa.apsis.json','utf8'));assert.equal(data.runs.length,10);assert.deepEqual(data.runs.map(r=>r.snapshot.tool),tools);assert(data.runs.find(r=>r.snapshot.tool==='weather').snapshot.evidence.imports.length>=2);
+// Each new tool reproduces from exported evidence in a fresh, empty-catalog
+// context with source/history/enrichment requests prohibited after startup.
+const empty=await browser.newPage({viewport:{width:1300,height:900}});empty.on('pageerror',e=>errors.push(e.message));let forbidden=0;await empty.route('**/api/catalog',r=>r.fulfill({json:[]}));await empty.route('**/api/objects/**',r=>{forbidden++;return r.abort()});await empty.route('**/api/ssa-data?*',r=>{forbidden++;return r.abort()});await empty.goto(base+'/#analysis/decay');await empty.locator('#ssa-decay-form').waitFor();await empty.locator('#investigation-panel > summary').click();
+for(const run of data.runs){const one={...data,id:'test-'+run.snapshot.tool,runs:[run]};await empty.locator('#investigation-file').setInputFiles({name:'run.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(one))});await empty.waitForFunction(()=>/Imported investigation/.test(document.querySelector('#investigation-status').textContent),{},{timeout:15000});await empty.locator('#investigation-reproduce').click();await empty.waitForFunction(()=>document.querySelector('#investigation-run').options.length===2,{},{timeout:60000})}assert.equal(forbidden,0);
+// Worker validation errors must survive the promise/cancellation path.
+await page.locator('[data-tool="revisit"]').click();await page.locator('#ssa-revisit-polygon').fill('[[-10,-10],[10,-10],[10,10],[-10,10],[-10,-10]]');await page.locator('#ssa-revisit-grid').fill('0.1');await page.locator('#ssa-revisit-form button[type="submit"]').click();await page.waitForFunction(()=>/over 250 samples/.test(document.querySelector('#ssa-revisit-status').textContent),{},{timeout:15000});
+// Region picking has an accessible coordinate alternative and cancellation.
+await page.locator('[data-tool="revisit"]').click();await page.locator('#ssa-revisit-draw').click();await page.locator('#ssa-pick-overlay').waitFor();await page.locator('#ssa-region-cancel').click();assert(await page.locator('#workspace-revisit').isVisible());
+await page.setViewportSize({width:390,height:844});await page.locator('#analysis-tool-picker').selectOption('weather');assert(await page.locator('#workspace-weather').isVisible());await page.locator('#theme-toggle').click();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS: all 10 new analysis tools, categorized navigation, public stored feeds, evidence capture, export/import, empty-catalog reproduction, region-pick cancellation, mobile selector, themes and no upstream browser requests');
+await empty.close();
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

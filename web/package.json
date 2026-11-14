@@ -1,0 +1,21 @@
+{
+  "name": "apsis-browser",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@cesium/engine": "22.3.0",
+    "cesium": "1.135.0",
+    "flag-icons": "7.6.0",
+    "satellite.js": "6.0.1"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vite-plugin-static-copy": "2.3.2"
+  }
+}

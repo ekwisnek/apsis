@@ -1,0 +1,328 @@
+package catalog
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Provider struct{ Name, Kind, Source, URL string }
+
+// Providers are invoked explicitly or by a deployment-configured scheduler.
+func Providers() []Provider {
+	return []Provider{
+		{"socrates", "socrates", "celestrak-socrates", "https://celestrak.org/SOCRATES/sort-minRange.csv"},
+		{"noaa-kp", "noaa-kp", "noaa-swpc-kp", "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"},
+		{"noaa-f107", "noaa-f107", "noaa-swpc-f107", "https://services.swpc.noaa.gov/json/f107_cm_flux.json"},
+		{"satcat", "satcat", "celestrak-satcat", "https://celestrak.org/pub/satcat.csv"},
+		{"gcat", "gcat", "gcat-standard", "https://planet4589.org/space/gcat/tsv/cat/satcat.tsv"},
+		{"gcat-extended", "gcat", "gcat-extended", "https://planet4589.org/space/gcat/tsv/cat/satcat100k.tsv"},
+		{"omm-active", "omm-json", "celestrak-active", "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"},
+		{"satcat-owners", "satcat-owners", "celestrak-owners", "https://celestrak.org/satcat/sources.php"},
+		{"satcat-sites", "satcat-sites", "celestrak-sites", "https://celestrak.org/satcat/launchsites.php"},
+		{"gcat-orgs", "gcat-orgs", "gcat-organizations", "https://planet4589.org/space/gcat/tsv/tables/orgs.tsv"},
+	}
+}
+
+type PullResult struct {
+	RunID            int64      `json:"run_id"`
+	Provider         string     `json:"provider"`
+	Outcome          string     `json:"outcome"`
+	HTTPStatus       int        `json:"http_status"`
+	ImportID         *int64     `json:"import_id"`
+	Records          int        `json:"records"`
+	SnapshotManifest string     `json:"snapshot_manifest,omitempty"`
+	ImportKind       string     `json:"import_kind"`
+	NextEligible     *time.Time `json:"next_eligible,omitempty"`
+	RetryAfter       *time.Time `json:"retry_after,omitempty"`
+}
+
+const maxSnapshotBytes = 128 << 20
+
+func Pull(ctx context.Context, db *pgxpool.Pool, provider Provider, client *http.Client) (result PullResult, err error) {
+	return pullWithSnapshots(ctx, db, provider, client, os.Getenv("APSIS_SNAPSHOT_DIR"), false)
+}
+
+// Backfill is an explicit one-time recovery for missing raw responses. It never
+// re-downloads a provider with an existing verified archive. Ordinary pulls and
+// all scheduler calls still enforce the normal provider request floors.
+func PullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider, client *http.Client, root string, backfill bool) (PullResult, error) {
+	if backfill && root == "" {
+		return PullResult{}, fmt.Errorf("snapshot backfill requires --snapshot-dir or APSIS_SNAPSHOT_DIR")
+	}
+	return pullWithSnapshots(ctx, db, provider, client, root, backfill)
+}
+func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider, client *http.Client, root string, backfill bool) (result PullResult, err error) {
+	result.Provider = provider.Name
+	result.ImportKind = provider.Kind
+	// Keep a transaction-level provider lock across download/import, without
+	// holding the import transaction open over the network. Run records persist
+	// independently, including failed attempts.
+	lock, e := db.Begin(ctx)
+	if e != nil {
+		return result, e
+	}
+	defer lock.Rollback(context.Background())
+	var acquired bool
+	if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819303,hashtext($1))", provider.Name).Scan(&acquired); e != nil {
+		return result, e
+	}
+	if !acquired {
+		return result, fmt.Errorf("a %s pull is already running", provider.Name)
+	}
+	existing, e := findSnapshot(root, provider.Name, "")
+	if e != nil {
+		return result, e
+	}
+	if backfill && existing != "" {
+		result.Outcome = "available"
+		result.SnapshotManifest = existing
+		return result, nil
+	}
+	if floor := PolicyMinimum(provider.Name); floor > 0 {
+		var halted bool
+		_ = db.QueryRow(ctx, "SELECT halted FROM schedule_state WHERE provider=$1", provider.Name).Scan(&halted)
+		if halted {
+			result.Outcome = "blocked"
+			return result, fmt.Errorf("provider paused after a failure; inspect pull-status and use schedule-resume")
+		}
+		var previous time.Time
+		var retry *time.Time
+		e = db.QueryRow(ctx, "SELECT started_at,retry_after FROM pull_runs WHERE provider=$1 ORDER BY id DESC LIMIT 1", provider.Name).Scan(&previous, &retry)
+		if e != nil && e != pgx.ErrNoRows {
+			return result, e
+		}
+		if e == nil {
+			next := previous.Add(floor)
+			if retry != nil && retry.After(next) {
+				next = *retry
+			}
+			if !backfill && time.Now().Before(next) {
+				result.Outcome = "deferred"
+				result.NextEligible = &next
+				return result, nil
+			}
+		}
+	}
+	if e = db.QueryRow(ctx, "INSERT INTO pull_runs(provider,source_url) VALUES($1,$2) RETURNING id", provider.Name, provider.URL).Scan(&result.RunID); e != nil {
+		return result, e
+	}
+	var etag, lastModified, digest string
+	defer func() {
+		message := ""
+		if err != nil {
+			if PolicyMinimum(provider.Name) > 0 && result.HTTPStatus != 0 {
+				next := time.Now().Add(PolicyMinimum(provider.Name))
+				if result.RetryAfter != nil && result.RetryAfter.After(next) {
+					next = *result.RetryAfter
+				}
+				halt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_, _ = db.Exec(halt, `INSERT INTO schedule_state(provider,interval_seconds,next_run,halted,last_error) VALUES($1,$2,$3,true,$4) ON CONFLICT(provider) DO UPDATE SET halted=true,last_error=$4,next_run=greatest(schedule_state.next_run,$3)`, provider.Name, int64(PolicyMinimum(provider.Name).Seconds()), next, err.Error())
+				cancel()
+			}
+			result.Outcome = "failed"
+			message = err.Error()
+		}
+		finish, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var enrichmentID, ommID *int64
+		if provider.Kind == "omm-json" {
+			ommID = result.ImportID
+		} else {
+			enrichmentID = result.ImportID
+		}
+		_, e := db.Exec(finish, `UPDATE pull_runs SET finished_at=now(),http_status=$2,etag=$3,last_modified=$4,sha256=$5,import_id=$6,outcome=$7,error=$8,omm_import_id=$9,retry_after=$10,snapshot_manifest=$11 WHERE id=$1`, result.RunID, result.HTTPStatus, etag, lastModified, digest, enrichmentID, result.Outcome, message, ommID, result.RetryAfter, result.SnapshotManifest)
+		if e != nil && err == nil {
+			err = fmt.Errorf("record pull outcome: %w", e)
+		}
+	}()
+	var previousID int64
+	e = db.QueryRow(ctx, `SELECT etag,last_modified,coalesce(import_id,omm_import_id),sha256 FROM pull_runs WHERE provider=$1 AND source_url=$2 AND outcome IN ('imported','unchanged','revalidated') AND (import_id IS NOT NULL OR omm_import_id IS NOT NULL) ORDER BY id DESC LIMIT 1`, provider.Name, provider.URL).Scan(&etag, &lastModified, &previousID, &digest)
+	if e != nil && e != pgx.ErrNoRows {
+		return result, e
+	}
+	req, e := http.NewRequestWithContext(ctx, http.MethodGet, provider.URL, nil)
+	if e != nil {
+		return result, e
+	}
+	req.Header.Set("User-Agent", "Apsis/0.1 (explicit catalog pull)")
+	needRaw := root != "" && existing == ""
+	if etag != "" && !needRaw {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" && !needRaw {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	response, e := client.Do(req)
+	if e != nil {
+		return result, fmt.Errorf("download %s: %w", provider.Name, e)
+	}
+	defer response.Body.Close()
+	result.HTTPStatus = response.StatusCode
+	result.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
+	if response.StatusCode == http.StatusNotModified {
+		if previousID == 0 || needRaw {
+			return result, fmt.Errorf("provider returned 304 without a previous successful import")
+		}
+		if root != "" {
+			result.SnapshotManifest, e = findSnapshot(root, provider.Name, digest)
+			if e != nil {
+				return result, e
+			}
+			if result.SnapshotManifest == "" {
+				return result, fmt.Errorf("304 response has no matching archived payload")
+			}
+		}
+		result.ImportID = &previousID
+		result.Outcome = "unchanged"
+		return result, nil
+	}
+	etag = response.Header.Get("ETag")
+	lastModified = response.Header.Get("Last-Modified")
+	digest = ""
+	if response.StatusCode != http.StatusOK {
+		return result, fmt.Errorf("provider returned HTTP %d; catalog unchanged", response.StatusCode)
+	}
+	if response.ContentLength > maxSnapshotBytes {
+		return result, fmt.Errorf("snapshot exceeds 128 MiB limit")
+	}
+	dir, e := os.MkdirTemp("", "apsis-pull-")
+	if e != nil {
+		return result, e
+	}
+	keepSnapshot := false
+	defer func() {
+		if !keepSnapshot {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	path := filepath.Join(dir, filepath.Base(req.URL.Path))
+	f, e := os.Create(path)
+	if e != nil {
+		return result, e
+	}
+	hash := sha256.New()
+	size, copyErr := io.Copy(io.MultiWriter(f, hash), io.LimitReader(response.Body, maxSnapshotBytes+1))
+	closeErr := f.Close()
+	if copyErr != nil {
+		return result, copyErr
+	}
+	if closeErr != nil {
+		return result, closeErr
+	}
+	if size > maxSnapshotBytes {
+		return result, fmt.Errorf("snapshot exceeds 128 MiB limit")
+	}
+	digest = hex.EncodeToString(hash.Sum(nil))
+	observedAt := time.Now().UTC()
+	if modified, e := http.ParseTime(lastModified); e == nil {
+		observedAt = modified
+	}
+	if root != "" {
+		captured := time.Now().UTC()
+		result.SnapshotManifest, e = SaveSnapshot(root, path, Snapshot{Provider: provider.Name, Kind: provider.Kind, Source: provider.Source, SourceURL: provider.URL, Origin: "http", SHA256: digest, FetchedAt: &captured, ObservedAt: &observedAt, HTTPStatus: response.StatusCode, ContentType: response.Header.Get("Content-Type"), ETag: etag, LastModified: lastModified, RunID: result.RunID})
+		if e != nil {
+			keepSnapshot = true
+			return result, fmt.Errorf("archive raw response: %w (download retained at %s)", e, path)
+		}
+	}
+	imported, e := ImportSnapshot(ctx, db, path, provider.Kind, provider.Source, observedAt)
+	if e != nil {
+		if result.SnapshotManifest != "" {
+			if archiveErr := finishSnapshot(result.SnapshotManifest, "rejected", e); archiveErr != nil {
+				return result, fmt.Errorf("validation failed: %v; recording rejection: %w", e, archiveErr)
+			}
+		}
+		keepSnapshot = true
+		return result, fmt.Errorf("validate/import %s: %w (snapshot retained at %s)", provider.Name, e, path)
+	}
+	if result.SnapshotManifest != "" {
+		if e = finishSnapshot(result.SnapshotManifest, "accepted", nil); e != nil {
+			return result, fmt.Errorf("record snapshot validation: %w", e)
+		}
+	}
+	result.ImportID = &imported.ID
+	result.Records = imported.Records
+	result.Outcome = "imported"
+	if imported.Duplicate {
+		result.Outcome = "unchanged"
+	}
+	return result, nil
+}
+
+func PullHistory(ctx context.Context, db *pgxpool.Pool) ([]map[string]any, error) {
+	rows, err := db.Query(ctx, "SELECT id,provider,source_url,started_at,finished_at,http_status,etag,last_modified,sha256,import_id,omm_import_id,retry_after,snapshot_manifest,outcome,error FROM pull_runs ORDER BY id DESC LIMIT 30")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]map[string]any, 0)
+	for rows.Next() {
+		values, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		entry := map[string]any{}
+		for i, field := range rows.FieldDescriptions() {
+			entry[field.Name] = values[i]
+		}
+		result = append(result, entry)
+	}
+	return result, rows.Err()
+}
+
+func convertOMMArray(source, dest string) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	out, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	decoder := json.NewDecoder(input)
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('[') {
+		return fmt.Errorf("upstream OMM must be a JSON array")
+	}
+	encoder := json.NewEncoder(out)
+	count := 0
+	for decoder.More() {
+		var raw json.RawMessage
+		if err = decoder.Decode(&raw); err != nil {
+			return err
+		}
+		if _, _, _, err = Normalize(raw); err != nil {
+			return err
+		}
+		if err = encoder.Encode(raw); err != nil {
+			return err
+		}
+		count++
+	}
+	if _, err = decoder.Token(); err != nil {
+		return err
+	}
+	if err = decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("unexpected data after OMM array")
+	}
+	if count == 0 {
+		return fmt.Errorf("empty OMM array")
+	}
+	return out.Close()
+}

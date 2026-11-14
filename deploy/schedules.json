@@ -1,0 +1,45 @@
+{
+  "max_backoff": "168h",
+  "tasks": [
+    {
+      "provider": "omm-active",
+      "interval": "2h"
+    },
+    {
+      "provider": "satcat",
+      "interval": "24h"
+    },
+    {
+      "provider": "gcat",
+      "interval": "24h"
+    },
+    {
+      "provider": "gcat-extended",
+      "interval": "24h"
+    },
+    {
+      "provider": "satcat-owners",
+      "interval": "168h"
+    },
+    {
+      "provider": "satcat-sites",
+      "interval": "168h"
+    },
+    {
+      "provider": "gcat-orgs",
+      "interval": "168h"
+    },
+    {
+      "provider": "socrates",
+      "interval": "8h"
+    },
+    {
+      "provider": "noaa-kp",
+      "interval": "3h"
+    },
+    {
+      "provider": "noaa-f107",
+      "interval": "24h"
+    }
+  ]
+}

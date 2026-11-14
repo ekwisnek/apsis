@@ -1,0 +1,21 @@
+{
+  "title": "NASA Blue Marble: Next Generation",
+  "credit": "NASA Earth Observatory / Reto St\u00f6ckli (NASA GSFC); imagery served by NASA GIBS",
+  "source_url": "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?service=WMS&request=GetMap&version=1.1.1&layers=BlueMarble_NextGeneration&styles=&format=image%2Fjpeg&srs=EPSG%3A4326&bbox=-180%2C-90%2C180%2C90&width=4096&height=2048",
+  "documentation_url": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/",
+  "layer": "BlueMarble_NextGeneration",
+  "projection": "EPSG:4326",
+  "extent": [
+    -180,
+    -90,
+    180,
+    90
+  ],
+  "width": 4096,
+  "height": 2048,
+  "format": "image/jpeg",
+  "bytes": 696838,
+  "sha256": "00405b3cb1327f4bf22bdcc987c610fceac39be90f98b6a435b373575ea26297",
+  "downloaded_at": "2026-11-14T05:42:25.498327+00:00",
+  "processing": "None; saved the 4096\u00d72048 JPEG returned by NASA GIBS."
+}

@@ -1,0 +1,56 @@
+# Local accounts and application roles
+
+Apsis supports local username/password accounts. Public catalog browsing and analysis remain available without signing in. There is no public registration, SSO, email delivery, or password recovery link. Administrators create accounts and reset passwords in the account panel. Usernames are case-insensitive, 3–64 ASCII letters/digits/dots/underscores/hyphens, starting with a letter or digit. Passwords require 15 characters and allow up to 1024 UTF-8 bytes; spaces are preserved.
+
+## Create the first administrator
+
+After starting Compose, run this in Bash. Input is hidden, and the password is sent over stdin, never a process argument. Use a password manager to generate and retain your password.
+
+```bash
+read -r -s -p 'New administrator password: ' apsis_password
+printf '\n'
+printf '%s\n' "$apsis_password" | docker compose exec -T app apsis account-bootstrap --username YOUR_USERNAME
+unset apsis_password
+```
+
+Bootstrap only works when there are no accounts, including disabled accounts. It cannot be used to add another administrator later. Sign in using the header button. The administrator can create users, change roles, disable accounts, and issue temporary passwords through **Your account → Manage accounts**. New accounts and reset passwords require a change at the next login. Distribute temporary passwords privately. Account creation does not send email.
+
+If the administrator forgets their password, an operator with container/database access can use the same stdin procedure with `account-reset-password --username YOUR_USERNAME`. Recovery revokes sessions and requires another password change at login. It does not enable a disabled account or change its role. Container/database operators remain trusted infrastructure administrators.
+
+## Roles and enforcement
+
+| Role | Permissions |
+| --- | --- |
+| Anonymous visitor | Read public catalog, source data, enrichment/review history; run browser analyses and portable investigations |
+| Public orbital analyst (`public_analyst`) | Public access plus login, logout, and own password changes |
+| Administrator (`administrator`) | Analyst permissions plus account management and shared enrichment association decisions |
+
+Shared association decisions affect the catalog for everyone, so only administrators can submit them. Attribution is taken from the session username; a submitted reviewer name cannot override it. Existing historical reviewer labels are retained. Account management cannot disable or demote the last active administrator. Accounts are disabled rather than deleted, and usernames cannot be renamed or reused.
+
+Roles are checked on the server, including direct API calls. Changing a role, disabling an account, resetting a password, or changing one's password revokes all that user's sessions. Administrative updates recheck the actor within a serialized transaction. A user must sign in again after changing their password. Authentication does not yet save investigations to the server; existing file import/export behavior remains.
+
+Administrators are trusted identity operators: they can reset other users' passwords. Isolation from an untrusted administrator would require additional ownership and recovery controls before restricted sources are enabled.
+
+An administrator role does **not** grant Space-Track data access. No Space-Track integration or restricted-source entitlement is added here. Before ingesting restricted sources we must add ownership/access metadata, enforcement through fusion and derived results, and checks for APIs, exports, alerts, and caches. PostgreSQL row-level security is deferred; the current application database connection owns its tables, so merely adding policies would not establish a security boundary. The application identity is available in request context for future authorization.
+
+## Passwords, sessions, and deployment
+
+Passwords use salted Argon2id (`m=19456 KiB, t=2, p=1`), with 16-byte random salts and 32-byte keys. Authentication work is limited to four concurrent operations per application process. Credentials are never returned by APIs or recorded in audit events.
+
+Sessions use 256-bit random opaque cookies; only SHA-256 hashes are stored in PostgreSQL. Cookies are HttpOnly, SameSite=Strict, and host-only. Sessions expire after 12 hours or 30 minutes without API activity, whichever comes first. Logging out deletes the database session. Expired session rows are pruned at successful login. CSRF tokens are derived from the session secret and required in `X-CSRF-Token` for authenticated mutations; origin checks and JSON-only mutations provide additional protection. Tokens are held in browser memory, not localStorage. There is no JWT signing key to distribute or rotate.
+
+The executable defaults to Secure cookies named `__Host-apsis_session`. Compose explicitly sets `APSIS_AUTH_COOKIE_SECURE=false` for its loopback HTTP development endpoint. For a production HTTPS deployment, set:
+
+```bash
+APSIS_AUTH_COOKIE_SECURE=true docker compose -f compose.yaml -f compose.scheduled.yaml up -d
+```
+
+Terminate TLS at your deployment ingress, keep the application port private, and retain the original Host/Origin relationship. The application does not trust arbitrary forwarded headers. Login budgets use the immediate peer address, so users behind one reverse proxy share its IP budget: 40 attempts per 15 minutes, plus 10 attempts per username per 15 minutes. Both budgets count successful and unsuccessful attempts, persist in PostgreSQL, and are shared across replicas/restarts. Responses do not distinguish unknown, disabled, or incorrect-password accounts. A saturated password worker pool returns 429 with a short retry hint. Deployments with many users behind an ingress may later need explicitly configured trusted-proxy handling; do not enable forwarded-header trust indiscriminately.
+
+`app_auth_events` records successful login, bootstrap, account creation/update, password change, and CLI recovery. Account settings and session responses are marked no-store. Restrict database and backup access: password hashes and session state are sensitive. Do not put passwords into repository files, container environment variables, or command arguments.
+
+## Verification
+
+`internal/auth/auth_test.go` verifies hashing, salts, malformed parameters, password bounds, and token properties. `internal/server/auth_test.go` exercises a separate disposable PostgreSQL schema, covering bootstrap, login, CSRF/origin rejection, role enforcement, temporary password changes, revocation, disabled accounts, last-administrator protection, idle/absolute expiry, logout, persisted login throttling, and audit records. Set `APSIS_TEST_DATABASE_URL` to a disposable database when running `go test ./...`; existing catalog integration tests also modify that database.
+
+Security references: [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).

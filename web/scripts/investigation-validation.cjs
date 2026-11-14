@@ -1,0 +1,23 @@
+// Run after npm ci: node scripts/investigation-validation.cjs
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const web=path.resolve(__dirname,'..'),ts=require(path.join(web,'node_modules/typescript'));
+require.extensions['.ts']=(module,filename)=>module._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,filename);
+const {parseInvestigation,validateSnapshot,applyScope,assertEngine,ENGINES,equivalentPassResults}=require(path.join(web,'src/investigation.ts'));
+const date='2026-11-13T18:04:46.804800Z',hash='a'.repeat(64);
+const omm={OBJECT_NAME:'TEST',NORAD_CAT_ID:25544,EPOCH:date,MEAN_MOTION:15.5,ECCENTRICITY:0.0004,INCLINATION:51.6,RA_OF_ASC_NODE:100,ARG_OF_PERICENTER:30,MEAN_ANOMALY:60,BSTAR:0.0001,MEAN_MOTION_DOT:0.00001,MEAN_MOTION_DDOT:0};
+const source={source:'test',filename:'test.ndjson',sha256:hash,imported_at:date};
+const record={id:25544,epoch:date,omm,types:['Payload'],facets:{ownership:['US']},element_id:1,element_sha256:hash,sources:[source],imported_at:date};
+const history={tool:'history',engine:ENGINES.history,started_at:date,completed_at:date,inputs:{object_id:25544,metric:'period',from:'',to:'',selected_element_sha256:hash},evidence:{object:record,history:[{element_id:1,element_sha256:hash,epoch:date,omm,...source}]}};
+const scope={mode:'query',query:{search:'25544',type:'Payload',age:'fresh',facets:{ownership:'US'},orbits:['LEO'],settings:{fresh_hours:72,stale_hours:336}}};
+const pass={tool:'passes',engine:ENGINES.passes,started_at:date,completed_at:date,inputs:{scope,place:{latitude:40,longitude:-75,elevation:0},start:Date.parse(date),hours:24,minimum:10,stale_hours:336},evidence:{records:[record]},output:{passes:[],total:0,failed:0,count:1}};
+const changes={tool:'changes',engine:ENGINES.changes,started_at:date,completed_at:date,inputs:{window:'24',since:date,until:date},output:{since:date,until:date,total:0,baselines:1,changes:[{kind:'baseline',object_id:null,source:'omm · test',imported_at:date,sha256:hash,previous_sha256:'',before:null,after:null}],snapshots:[{kind:'omm',source:'test',sha256:hash,imported_at:date}]}};
+const document={format:'apsis-investigation',version:1,id:'test-id',title:'Round trip',notes:'<script>remains text</script>',created_at:date,updated_at:date,runs:[history,pass,changes].map((snapshot,i)=>({id:'run-'+i,mode:'captured',snapshot}))};
+const parsed=parseInvestigation(JSON.stringify(document));assert.deepEqual(parsed,document);
+const reject=mutate=>{const changed=structuredClone(document);mutate(changed);assert.throws(()=>parseInvestigation(JSON.stringify(changed)))};
+reject(d=>d.version=2);reject(d=>d.runs[0].snapshot.tool='unknown');reject(d=>d.title='');reject(d=>d.runs[1].snapshot.evidence.records[0].sources[0].sha256='bad');reject(d=>d.runs[0].snapshot.inputs.selected_element_sha256='b'.repeat(64));reject(d=>d.runs[0].snapshot.inputs.from='2026-02-30');reject(d=>d.runs[1].snapshot.inputs.hours=1000);reject(d=>d.runs[1].snapshot.inputs.place.latitude=91);reject(d=>d.runs[1].snapshot.output.failed=2);reject(d=>d.runs[1].snapshot.evidence.records[0].omm.NORAD_CAT_ID=123);reject(d=>d.runs[2].snapshot.output.until='2026-11-14T00:00:00Z');reject(d=>d.runs[1].derived_from='run-2');reject(d=>d.runs[0].derived_from='run-0');
+assert.throws(()=>parseInvestigation(JSON.stringify(document).replace('"version":1','"version":1,"__proto__":{}')));
+assert.deepEqual(applyScope([record],scope,Date.parse(date)),[record]);assert.deepEqual(applyScope([record],scope,Date.parse(date)+400*3600000),[]);assert.deepEqual(applyScope([record],{mode:'objects',object_ids:[1]}),[]);assert.deepEqual(applyScope([record],{mode:'objects',object_ids:[25544]}),[record]);
+assert.throws(()=>assertEngine({...pass,engine:'satellite.js/old'}));validateSnapshot({...pass,engine:'satellite.js/old'}); // Opening archived output remains supported.
+const point={id:25544,name:'TEST',epoch:date,start:Date.parse(date),end:Date.parse(date)+60000,peak:Date.parse(date)+30000,maxElevation:30,openStart:false,openEnd:false,track:[[0,0],[1,1]]},output={count:1,total:1,failed:0,passes:[point]};
+assert(equivalentPassResults(output,JSON.parse(JSON.stringify(output))));const close=structuredClone(output);close.passes[0].peak+=1;close.passes[0].maxElevation+=1e-7;assert(equivalentPassResults(output,close));close.passes[0].peak+=500;assert(!equivalentPassResults(output,close));
+console.log('PASS: versioned round trips, provenance/identity checks, limits, unsafe properties, date validation, lineage, query reevaluation, engine compatibility and numeric reproduction tolerances');
