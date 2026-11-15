@@ -138,3 +138,10 @@ CREATE TABLE IF NOT EXISTS app_auth_events (
     action text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE TABLE IF NOT EXISTS app_profiles (
+    user_id bigint PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+    profile jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(profile)='object')
+);
+CREATE INDEX IF NOT EXISTS app_auth_login_history ON app_auth_events(subject_id,created_at DESC) WHERE action='login';

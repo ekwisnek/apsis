@@ -1,6 +1,6 @@
 # Local accounts and application roles
 
-Apsis supports local username/password accounts. Public catalog browsing and analysis remain available without signing in. There is no public registration, SSO, email delivery, or password recovery link. Administrators create accounts and reset passwords in the account panel. Usernames are case-insensitive, 3–64 ASCII letters/digits/dots/underscores/hyphens, starting with a letter or digit. Passwords require 15 characters and allow up to 1024 UTF-8 bytes; spaces are preserved.
+Apsis supports local username/password accounts. Public catalog browsing and analysis remain available without signing in. There is no public registration, SSO, email delivery, or password recovery link. Administrators create accounts and reset passwords in the dedicated Administration workspace. Each signed-in user has a Profile page for their personal details and password. Usernames are case-insensitive, 3–64 ASCII letters/digits/dots/underscores/hyphens, starting with a letter or digit. Passwords require 15 characters and allow up to 1024 UTF-8 bytes; spaces are preserved.
 
 ## Create the first administrator
 
@@ -13,21 +13,38 @@ printf '%s\n' "$apsis_password" | docker compose exec -T app apsis account-boots
 unset apsis_password
 ```
 
-Bootstrap only works when there are no accounts, including disabled accounts. It cannot be used to add another administrator later. Sign in using the header button. The administrator can create users, change roles, disable accounts, and issue temporary passwords through **Your account → Manage accounts**. New accounts and reset passwords require a change at the next login. Distribute temporary passwords privately. Account creation does not send email.
+Bootstrap only works when there are no accounts, including disabled accounts. It cannot be used to add another administrator later. Sign in using the header button. The administrator can create users, change roles, disable accounts, and issue temporary passwords through **Administration → User management**. New accounts and reset passwords require a change at the next login. Distribute temporary passwords privately. Account creation does not send email.
 
 If the administrator forgets their password, an operator with container/database access can use the same stdin procedure with `account-reset-password --username YOUR_USERNAME`. Recovery revokes sessions and requires another password change at login. It does not enable a disabled account or change its role. Container/database operators remain trusted infrastructure administrators.
+
+## Profile and Administration workspaces
+
+Click your username in the header to open **Your profile** (`#profile`). Anonymous visitors see the sign-in form there. Password changes require the current password, revoke every session, and return the user to sign-in. Temporary-password users are directed to Profile and must change their password before editing personal details or using administrative features. Forgotten passwords still require an administrator or CLI recovery; no email recovery or delivery service is introduced.
+
+Profiles contain optional display name, first name, last name, contact email, phone, organization, and job title, plus an IANA time zone (default UTC). These details are stored privately for future alerts, notifications, and reports. Email is unverified, does not identify the login account, and does not need to be unique. Saving contact information does not enable notifications. Orbital analysis timestamps remain UTC. Input is length-limited and validated on the server, including email syntax and named time zones. The Go binary embeds the time-zone database, so validation also works in the minimal container.
+
+**Administration** appears opposite Explore/Analysis for administrators. Its searchable user table includes names/contact details, roles, enabled/disabled/deleted state, password-change requirements, and last sign-in. Filter by role/status and page through 20 records at a time. Create or edit a user in a full-width editor below the table. Disabling is reversible. Deletion requires typing the exact username and explicitly explains that personal details and credentials are removed while audit attribution remains. Deleted records are available through the table's status filter but cannot be edited or enabled. Existing orbital review attribution is preserved. Historical backups may still contain older profile information and remain subject to the deployment's backup-retention policy.
+
+These workspaces preserve the existing globe, Explore filters, simulation state, and in-progress analysis. Their page state is kept while switching views. The globe render loop pauses while account workspaces are visible. Private APIs enforce account ownership and administrator permissions independently of visible navigation. Profile data is never included in anonymous catalog or source responses.
+
+Private endpoints:
+
+- `GET /api/profile`, `PATCH /api/profile`: current user's account metadata and editable profile. User IDs and roles cannot be supplied to grant access or edit another account.
+- `GET /api/admin/users`, `GET /api/admin/users/{id}`: administrator directory and individual records, including audit tombstones.
+- `POST /api/admin/users`, `PATCH /api/admin/users/{id}`: account/access management, optional validated `profile` object, and optional temporary password.
+- `DELETE /api/admin/users/{id}`: body `{"confirm_username":"exact-username"}`; requires administrator role, same-origin JSON request, and CSRF token.
 
 ## Roles and enforcement
 
 | Role | Permissions |
 | --- | --- |
 | Anonymous visitor | Read public catalog, source data, enrichment/review history; run browser analyses and portable investigations |
-| Public orbital analyst (`public_analyst`) | Public access plus login, logout, and own password changes |
+| Public orbital analyst (`public_analyst`) | Public access plus their own profile, login, logout, and password changes |
 | Administrator (`administrator`) | Analyst permissions plus account management and shared enrichment association decisions |
 
-Shared association decisions affect the catalog for everyone, so only administrators can submit them. Attribution is taken from the session username; a submitted reviewer name cannot override it. Existing historical reviewer labels are retained. Account management cannot disable or demote the last active administrator. Accounts are disabled rather than deleted, and usernames cannot be renamed or reused.
+Shared association decisions affect the catalog for everyone, so only administrators can submit them. Attribution is taken from the session username; a submitted reviewer name cannot override it. Existing historical reviewer labels are retained. Account management cannot disable or demote the last active administrator. Disabled accounts can be enabled again. Deleting an account erases its profile and password, revokes every session, and retains a tombstone identity for audit attribution. Deleted accounts cannot be restored. Usernames cannot be renamed or reused, including after deletion. You cannot delete your own signed-in account.
 
-Roles are checked on the server, including direct API calls. Changing a role, disabling an account, resetting a password, or changing one's password revokes all that user's sessions. Administrative updates recheck the actor within a serialized transaction. A user must sign in again after changing their password. Authentication does not yet save investigations to the server; existing file import/export behavior remains.
+Roles are checked on the server, including direct API calls. Changing a role, changing enabled/disabled status, deleting an account, resetting a password, or changing one's password revokes all that user's sessions. Contact-only profile edits do not revoke sessions. Administrative updates recheck the actor within a serialized transaction. A user must sign in again after changing their password. Authentication does not yet save investigations to the server; existing file import/export behavior remains.
 
 Administrators are trusted identity operators: they can reset other users' passwords. Isolation from an untrusted administrator would require additional ownership and recovery controls before restricted sources are enabled.
 
@@ -47,10 +64,10 @@ APSIS_AUTH_COOKIE_SECURE=true docker compose -f compose.yaml -f compose.schedule
 
 Terminate TLS at your deployment ingress, keep the application port private, and retain the original Host/Origin relationship. The application does not trust arbitrary forwarded headers. Login budgets use the immediate peer address, so users behind one reverse proxy share its IP budget: 40 attempts per 15 minutes, plus 10 attempts per username per 15 minutes. Both budgets count successful and unsuccessful attempts, persist in PostgreSQL, and are shared across replicas/restarts. Responses do not distinguish unknown, disabled, or incorrect-password accounts. A saturated password worker pool returns 429 with a short retry hint. Deployments with many users behind an ingress may later need explicitly configured trusted-proxy handling; do not enable forwarded-header trust indiscriminately.
 
-`app_auth_events` records successful login, bootstrap, account creation/update, password change, and CLI recovery. Account settings and session responses are marked no-store. Restrict database and backup access: password hashes and session state are sensitive. Do not put passwords into repository files, container environment variables, or command arguments.
+`app_auth_events` records successful login, bootstrap, account creation/update/deletion, profile updates, password change, and CLI recovery. Audit events retain identity IDs and action timestamps, not copies of personal details. Account settings and session responses are marked no-store. Restrict database and backup access: password hashes and session state are sensitive. Do not put passwords into repository files, container environment variables, or command arguments.
 
 ## Verification
 
-`internal/auth/auth_test.go` verifies hashing, salts, malformed parameters, password bounds, and token properties. `internal/server/auth_test.go` exercises a separate disposable PostgreSQL schema, covering bootstrap, login, CSRF/origin rejection, role enforcement, temporary password changes, revocation, disabled accounts, last-administrator protection, idle/absolute expiry, logout, persisted login throttling, and audit records. Set `APSIS_TEST_DATABASE_URL` to a disposable database when running `go test ./...`; existing catalog integration tests also modify that database.
+`internal/auth/auth_test.go` verifies hashing, salts, malformed parameters, password bounds, and token properties. `internal/server/auth_test.go` exercises a separate disposable PostgreSQL schema, covering bootstrap, login, CSRF/origin rejection, role enforcement, temporary password changes, revocation, disabled accounts, last-administrator protection, idle/absolute expiry, logout, persisted login throttling, profile privacy and validation, deletion/erasure, reserved identities, and audit records. `web/scripts/accounts-smoke.cjs` exercises the corresponding page-based lifecycle in a disposable instance, including mobile layouts and profile drafts surviving navigation. Set `APSIS_TEST_DATABASE_URL` to a disposable database when running `go test ./...`; existing catalog integration tests also modify that database.
 
 Security references: [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).

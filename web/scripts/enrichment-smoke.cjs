@@ -16,7 +16,8 @@ const assert=require('node:assert/strict');
   await page.locator('#sign-in [name="username"]').fill(process.env.APSIS_TEST_USERNAME||'browser-admin');
   await page.locator('#sign-in [name="password"]').fill(process.env.APSIS_TEST_PASSWORD||'browser fixture administrator password');
   await page.locator('#sign-in button[type="submit"]').click();
-  await page.waitForFunction(()=>!document.querySelector('#account-dialog').open);
+  await page.locator('#profile-form').waitFor();
+  await page.locator('#explore-tab').click();
 
   await page.waitForFunction(()=>/propagated/.test(document.getElementById('render-count').textContent));
   await page.locator('#search').fill('25544');

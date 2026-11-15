@@ -1,0 +1,9 @@
+import {emptyProfile,escapeAccount as esc} from './account-types';
+import type {Profile} from './account-types';
+export function profileFields(prefix:string,profile:Profile=emptyProfile(),own=true){
+ const field=(key:keyof Profile,label:string,autocomplete:string,max:number,type='text')=>`<div class="${key==='display_name'?'profile-wide':''}"><label for="${prefix}-${key}">${label}</label><input id="${prefix}-${key}" name="${key}" type="${type}" autocomplete="${own?autocomplete:'off'}" maxlength="${max}" value="${esc(profile[key])}"></div>`;
+ let zones=['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Asia/Tokyo','Australia/Sydney'];
+ try{zones=['UTC',...Intl.supportedValuesOf('timeZone')]}catch{/* Older browsers can still enter a named zone. */}
+ return `<div class="profile-fields">${field('display_name','Display name','nickname',120)}${field('given_name','First name','given-name',100)}${field('family_name','Last name','family-name',100)}${field('email','Contact email','email',254,'email')}${field('phone','Phone (optional)','tel',40,'tel')}${field('organization','Organization','organization',200)}${field('job_title','Job title','organization-title',120)}<div class="profile-wide"><label for="${prefix}-time_zone">Time zone</label><input id="${prefix}-time_zone" name="time_zone" list="${prefix}-zones" required maxlength="100" value="${esc(profile.time_zone||'UTC')}" autocomplete="off"><datalist id="${prefix}-zones">${zones.map(z=>`<option value="${esc(z)}"></option>`).join('')}</datalist><p class="hint">Used for future notifications and reports. Orbital analysis times remain UTC.</p></div></div>`;
+}
+export function readProfile(form:HTMLFormElement):Profile {const data=new FormData(form);return Object.fromEntries(Object.keys(emptyProfile()).map(k=>[k,String(data.get(k)||'')])) as Profile}

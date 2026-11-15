@@ -137,6 +137,24 @@ func TestAccountLifecycle(t *testing.T) {
 	ac, at = login("analyst", "a new analyst password")
 	check(call("GET", "/api/admin/users", nil, ac, ""), 403)
 	check(call("POST", "/api/reviews", nil, ac, at), 403)
+
+	// Personal data is private, owner-scoped, validated, and cannot grant roles.
+	check(call("GET", "/api/profile", nil, nil, ""), 401)
+	check(call("PATCH", "/api/profile", map[string]string{"display_name": "Analyst"}, ac, ""), 403)
+	check(call("PATCH", "/api/profile", map[string]string{"role": "administrator"}, ac, at), 400)
+	check(call("PATCH", "/api/profile", map[string]string{"email": "bad address"}, ac, at), 400)
+	check(call("PATCH", "/api/profile", map[string]string{"time_zone": "Not/AZone"}, ac, at), 400)
+	profile := auth.Profile{DisplayName: "Analyst <example>", GivenName: "Renée", Email: "analyst@example.org", Phone: "+1 555 0100", Organization: "Test Observatory", TimeZone: "America/New_York"}
+	check(call("PATCH", "/api/profile", profile, ac, at), 200)
+	personal := call("GET", "/api/profile?user_id=1", nil, ac, "")
+	check(personal, 200)
+	var saved auth.Record
+	if err = json.Unmarshal(personal.Body.Bytes(), &saved); err != nil || saved.ID != analyst.ID || saved.Profile.Email != profile.Email || saved.Role != auth.Analyst {
+		t.Fatal("profile ownership or persistence failed", err)
+	}
+	// Contact-only admin edits preserve the user's session.
+	check(call("PATCH", fmt.Sprintf("/api/admin/users/%d", analyst.ID), map[string]any{"role": auth.Analyst, "profile": profile}, cookie, csrf), 200)
+	check(call("GET", "/api/profile", nil, ac, ""), 200)
 	// Role change revokes all old sessions; promoted user must sign in again.
 	path := fmt.Sprintf("/api/admin/users/%d", analyst.ID)
 	check(call("PATCH", path, map[string]any{"role": auth.Admin}, cookie, csrf), 200)
@@ -146,6 +164,34 @@ func TestAccountLifecycle(t *testing.T) {
 	check(call("PATCH", path, map[string]any{"role": auth.Analyst, "disabled": true}, cookie, csrf), 200)
 	check(call("GET", "/api/admin/users", nil, ac, ""), 401)
 	check(call("POST", "/api/auth/login", map[string]string{"username": "analyst", "password": "a new analyst password"}, nil, ""), 401)
+
+	// Delete requires CSRF and typed confirmation; erases PII/credentials while preserving attribution.
+	check(call("DELETE", path, map[string]string{"confirm_username": "analyst"}, cookie, ""), 403)
+	check(call("DELETE", path, map[string]string{"confirm_username": "wrong"}, cookie, csrf), 400)
+	check(call("DELETE", fmt.Sprintf("/api/admin/users/%d", admin.ID), map[string]string{"confirm_username": "owner"}, cookie, csrf), 409)
+	check(call("DELETE", path, map[string]string{"confirm_username": "analyst"}, cookie, csrf), 200)
+	tombstone, err := auth.GetRecord(ctx, db, analyst.ID)
+	if err != nil || tombstone.DeletedAt == nil || !tombstone.Disabled || tombstone.Profile.Email != "" || tombstone.Profile.GivenName != "" {
+		t.Fatal("incomplete deletion", err, tombstone)
+	}
+	var remaining, eventsForUser int
+	var deletedHash string
+	if err = db.QueryRow(ctx, "SELECT password_hash FROM app_users WHERE id=$1", analyst.ID).Scan(&deletedHash); err != nil || deletedHash != "" {
+		t.Fatal("credentials retained", err)
+	}
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM app_sessions WHERE user_id=$1", analyst.ID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatal("sessions retained", err)
+	}
+	if err = db.QueryRow(ctx, "SELECT count(*) FROM app_auth_events WHERE subject_id=$1", analyst.ID).Scan(&eventsForUser); err != nil || eventsForUser < 1 {
+		t.Fatal("lost attribution", err)
+	}
+	check(call("GET", path, nil, cookie, ""), 200)
+	check(call("PATCH", path, map[string]any{"role": auth.Analyst}, cookie, csrf), 400)
+	check(call("POST", "/api/admin/users", create, cookie, csrf), 409)
+	check(call("POST", "/api/auth/login", map[string]string{"username": "analyst", "password": "a new analyst password"}, nil, ""), 401)
+	if err = auth.SetPassword(ctx, db, analyst.ID, "", "a recovery password that cannot work", "", true); err == nil {
+		t.Fatal("deleted account recovered")
+	}
 	// Absolute and idle expiry are independently enforced.
 	if _, err = db.Exec(ctx, "UPDATE app_sessions SET last_seen_at=now()-interval '31 minutes' WHERE user_id=$1", admin.ID); err != nil {
 		t.Fatal(err)

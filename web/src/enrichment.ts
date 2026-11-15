@@ -4,9 +4,16 @@ import {countryFlag} from './flags';
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const labels:Record<string,string>={object_type:'Object type',ownership:'Country / ownership',owner:'Owner / operator',owner_state:'Owner state',launch_date:'Launch date',operational_status:'Operational status',launch_site:'Launch site',decay_date:'Decay date',name:'Source name',alternate_name:'Alternate name',gcat_id:'GCAT identifier',international_designator:'International designator',manufacturer:'Manufacturer',gcat_type:'GCAT type code',gcat_status:'GCAT phase-end event code',parent:'Parent identifier',mass:'Launch mass (kg)',dry_mass:'Dry mass (kg)',orbit_category:'Orbit category code',launch_vehicle:'Launch vehicle'};
 const sourceName=(o:EnrichmentObservation)=>`${o.kind.toUpperCase()} · ${o.source}`;
+function operationalStatus(status:string,content:string){
+ const state:Record<string,string>={Operational:'active','Extended mission':'active','Partially operational':'limited','Backup/standby':'standby',Spare:'standby',Nonoperational:'inactive',Decayed:'unknown',Unknown:'unknown'};
+ const indicator=Object.hasOwn(state,status)?state[status]:'unknown';
+ return `<span class="operational-status" data-operational-state="${indicator}" title="Catalog-reported status, not live telemetry."><span class="status-led" aria-hidden="true"></span><span>${content}</span></span>`;
+}
+
 function value(o:EnrichmentObservation,field:string){
  const names=[...new Set((o.names?.[field]||[]).map(n=>n.name))];
  const text=escape(names.length?names.join(' / '):o.fields[field]);
+ if(field==='operational_status')return operationalStatus(o.fields[field],text);
  const isCountry=(o.kind==='satcat'&&field==='ownership')||(o.kind==='gcat'&&field==='owner_state');
  const flag=isCountry?countryFlag(o.kind,o.fields[field]):null;
  const content=flag?`<span class="country-value"><img class="country-flag" src="${flag.src}" alt="${escape(flag.label)}" title="${escape(flag.label)}" data-country-flag="${flag.iso||'generic'}" width="24" height="18" loading="lazy"><span>${text}</span></span>`:text;
@@ -32,7 +39,7 @@ export function renderEnrichment(observations:EnrichmentObservation[]):string {
  const overview=fields.flatMap(field=>{
   const facts=confirmed.filter(o=>o.fields[field]);if(!facts.length)return [];
   const values=[...new Set(facts.map(o=>o.fields[field]))];
-  return [`<dt>${escape(labels[field])}</dt><dd>${values.length===1?value(facts[0],field):'<span class="source-conflict">Sources differ</span>'}<small>${values.length===1?escape([...new Set(facts.map(sourceName))].join(' / ')):'Compare source values below'}</small></dd>`];
+  return [`<dt>${escape(labels[field])}</dt><dd>${values.length===1?value(facts[0],field):(field==='operational_status'?'<span class="operational-status source-conflict" data-operational-state="limited" title="Source records report conflicting operational statuses."><span class="status-led" aria-hidden="true"></span><span>Sources differ</span></span>':'<span class="source-conflict">Sources differ</span>')}<small>${values.length===1?escape([...new Set(facts.map(sourceName))].join(' / ')):'Compare source values below'}</small></dd>`];
  }).join('');
  const sourceAges=confirmed.map(o=>Date.parse(o.observed_at)).filter(Number.isFinite),oldest=Math.min(...sourceAges);
  const snapshotAge=sourceAges.length?`<p class="snapshot-age">Oldest enrichment snapshot: ${escape(ageText(new Date(oldest).toISOString(),Date.now()))} old at current UTC.</p>`:'';

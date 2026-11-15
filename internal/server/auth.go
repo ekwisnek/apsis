@@ -150,7 +150,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 		defer func() { <-passwordWork }()
 		var u auth.User
 		var hash string
-		err = db.QueryRow(r.Context(), "SELECT id,username,role,disabled,must_change_password,password_hash FROM app_users WHERE username=$1", in.Username).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword, &hash)
+		err = db.QueryRow(r.Context(), "SELECT id,username,role,disabled,must_change_password,password_hash FROM app_users WHERE username=$1 AND deleted_at IS NULL", in.Username).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword, &hash)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			authFailure(w, err)
 			return
@@ -176,7 +176,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 		defer tx.Rollback(r.Context())
 		// Recheck under row lock so a concurrent reset/disable cannot resurrect a session.
 		var checked int64
-		err = tx.QueryRow(r.Context(), "SELECT id FROM app_users WHERE id=$1 AND password_hash=$2 AND NOT disabled FOR UPDATE", u.ID, hash).Scan(&checked)
+		err = tx.QueryRow(r.Context(), "SELECT id FROM app_users WHERE id=$1 AND password_hash=$2 AND NOT disabled AND deleted_at IS NULL FOR UPDATE", u.ID, hash).Scan(&checked)
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "invalid username or password", 401)
 			return
@@ -261,6 +261,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 		sessionCookie(w, secure, "", true)
 		write(w, map[string]bool{"ok": true})
 	})
+	registerProfileRoutes(mux, db)
 	mux.HandleFunc("GET /api/admin/users", func(w http.ResponseWriter, r *http.Request) {
 		users, err := auth.List(r.Context(), db)
 		if err != nil {
@@ -271,10 +272,11 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 	})
 	manage := func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Username string `json:"username"`
-			Role     string `json:"role"`
-			Disabled bool   `json:"disabled"`
-			Password string `json:"password"`
+			Username string        `json:"username"`
+			Role     string        `json:"role"`
+			Disabled bool          `json:"disabled"`
+			Password string        `json:"password"`
+			Profile  *auth.Profile `json:"profile"`
 		}
 		if !decodeAuth(w, r, &in) {
 			return
@@ -292,12 +294,16 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 			return
 		}
 		defer func() { <-passwordWork }()
-		u, err := auth.Manage(r.Context(), db, current(r).User.ID, id, in.Username, in.Role, in.Disabled, in.Password)
+		var profiles []auth.Profile
+		if in.Profile != nil {
+			profiles = append(profiles, *in.Profile)
+		}
+		u, err := auth.Manage(r.Context(), db, current(r).User.ID, id, in.Username, in.Role, in.Disabled, in.Password, profiles...)
 		if err != nil {
 			if errors.Is(err, auth.ErrConflict) {
 				http.Error(w, err.Error(), 409)
 			} else if errors.Is(err, auth.ErrInvalid) {
-				http.Error(w, "invalid account request", 400)
+				http.Error(w, err.Error(), 400)
 			} else {
 				http.Error(w, "account update failed; check username and password requirements", 400)
 			}
@@ -318,7 +324,7 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 		var i *identity
 		if c, err := r.Cookie(cookieName(secure)); err == nil && len(c.Value) == 43 {
 			var u auth.User
-			err = db.QueryRow(r.Context(), `UPDATE app_sessions s SET last_seen_at=now() FROM app_users u WHERE s.token_hash=$1 AND s.user_id=u.id AND NOT u.disabled AND s.expires_at>now() AND s.last_seen_at>now()-interval '30 minutes' RETURNING u.id,u.username,u.role,u.disabled,u.must_change_password`, auth.Digest(c.Value)).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
+			err = db.QueryRow(r.Context(), `UPDATE app_sessions s SET last_seen_at=now() FROM app_users u WHERE s.token_hash=$1 AND s.user_id=u.id AND NOT u.disabled AND u.deleted_at IS NULL AND s.expires_at>now() AND s.last_seen_at>now()-interval '30 minutes' RETURNING u.id,u.username,u.role,u.disabled,u.must_change_password`, auth.Digest(c.Value)).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				authFailure(w, err)
 				return
@@ -337,12 +343,12 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 		}
 		login := r.URL.Path == "/api/auth/login"
 		admin := strings.HasPrefix(r.URL.Path, "/api/admin/") || (mutates && r.URL.Path == "/api/reviews")
-		private := admin || r.URL.Path == "/api/auth/logout" || r.URL.Path == "/api/auth/password"
+		private := admin || r.URL.Path == "/api/profile" || r.URL.Path == "/api/auth/logout" || r.URL.Path == "/api/auth/password"
 		if private && i == nil {
 			http.Error(w, "sign in required", 401)
 			return
 		}
-		if i != nil && i.User.MustChangePassword && private && r.URL.Path != "/api/auth/password" && r.URL.Path != "/api/auth/logout" {
+		if i != nil && i.User.MustChangePassword && private && r.URL.Path != "/api/auth/password" && r.URL.Path != "/api/auth/logout" && !(r.URL.Path == "/api/profile" && r.Method == "GET") {
 			http.Error(w, "change your temporary password first", 403)
 			return
 		}

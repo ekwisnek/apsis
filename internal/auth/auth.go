@@ -106,27 +106,20 @@ func Bootstrap(ctx context.Context, db *pgxpool.Pool, name, password string) (Us
 	}
 	return u, tx.Commit(ctx)
 }
-func List(ctx context.Context, db *pgxpool.Pool) ([]User, error) {
-	rows, err := db.Query(ctx, "SELECT id,username,role,disabled,must_change_password FROM app_users ORDER BY username")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []User{}
-	for rows.Next() {
-		var u User
-		if err = rows.Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword); err != nil {
-			return nil, err
-		}
-		result = append(result, u)
-	}
-	return result, rows.Err()
-}
+func List(ctx context.Context, db *pgxpool.Pool) ([]Record, error) { return Records(ctx, db, 0) }
 
 // Manage rechecks the actor inside the same serialized transaction as the update.
-func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, role string, disabled bool, password string) (User, error) {
+func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, role string, disabled bool, password string, profiles ...Profile) (User, error) {
 	if !ValidRole(role) {
 		return User{}, ErrInvalid
+	}
+	var profile *Profile
+	if len(profiles) > 0 {
+		p, err := ValidateProfile(profiles[0])
+		if err != nil {
+			return User{}, err
+		}
+		profile = &p
 	}
 	name = Username(name)
 	if id == 0 && !usernamePattern.MatchString(name) {
@@ -152,7 +145,7 @@ func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, 
 		return User{}, err
 	}
 	var allowed bool
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM app_users WHERE id=$1 AND role=$2 AND NOT disabled AND NOT must_change_password)", actor, Admin).Scan(&allowed); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM app_users WHERE id=$1 AND role=$2 AND NOT disabled AND NOT must_change_password AND deleted_at IS NULL)", actor, Admin).Scan(&allowed); err != nil {
 		return User{}, err
 	}
 	if !allowed {
@@ -163,19 +156,19 @@ func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, 
 		err = tx.QueryRow(ctx, `INSERT INTO app_users(username,password_hash,role,disabled) VALUES($1,$2,$3,$4) ON CONFLICT(username) DO NOTHING RETURNING id,username,role,disabled,must_change_password`, name, hash, role, disabled).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
 	} else {
 		var admins int
-		if err = tx.QueryRow(ctx, "SELECT count(*) FROM app_users WHERE role=$1 AND NOT disabled", Admin).Scan(&admins); err != nil {
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM app_users WHERE role=$1 AND NOT disabled AND deleted_at IS NULL", Admin).Scan(&admins); err != nil {
 			return User{}, err
 		}
 		var oldRole string
 		var oldDisabled bool
-		if err = tx.QueryRow(ctx, "SELECT role,disabled FROM app_users WHERE id=$1 FOR UPDATE", id).Scan(&oldRole, &oldDisabled); err != nil {
+		if err = tx.QueryRow(ctx, "SELECT role,disabled FROM app_users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id).Scan(&oldRole, &oldDisabled); err != nil {
 			return User{}, ErrInvalid
 		}
 		if oldRole == Admin && !oldDisabled && (disabled || role != Admin) && admins <= 1 {
 			return User{}, ErrConflict
 		}
 		err = tx.QueryRow(ctx, `UPDATE app_users SET role=$2,disabled=$3,password_hash=CASE WHEN $4='' THEN password_hash ELSE $4 END,must_change_password=must_change_password OR $4<>'' WHERE id=$1 RETURNING id,username,role,disabled,must_change_password`, id, role, disabled, hash).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
-		if err == nil {
+		if err == nil && (oldRole != role || oldDisabled != disabled || hash != "") {
 			_, err = tx.Exec(ctx, "DELETE FROM app_sessions WHERE user_id=$1", id)
 		}
 	}
@@ -184,6 +177,11 @@ func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, 
 	}
 	if err != nil {
 		return User{}, err
+	}
+	if profile != nil {
+		if err = writeProfile(ctx, tx, u.ID, *profile); err != nil {
+			return User{}, err
+		}
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO app_auth_events(actor_id,subject_id,action) VALUES($1,$2,$3)", actor, u.ID, map[bool]string{true: "account_created", false: "account_updated"}[id == 0]); err != nil {
 		return User{}, err
@@ -203,7 +201,7 @@ func SetPassword(ctx context.Context, db *pgxpool.Pool, id int64, name, password
 	}
 	defer tx.Rollback(ctx)
 	var target int64
-	err = tx.QueryRow(ctx, `UPDATE app_users SET password_hash=$3,must_change_password=$4 WHERE (id=$1 OR ($1=0 AND username=$2)) AND ($5='' OR password_hash=$5) RETURNING id`, id, Username(name), hash, temporary, oldHash).Scan(&target)
+	err = tx.QueryRow(ctx, `UPDATE app_users SET password_hash=$3,must_change_password=$4 WHERE (id=$1 OR ($1=0 AND username=$2)) AND ($5='' OR password_hash=$5) AND deleted_at IS NULL RETURNING id`, id, Username(name), hash, temporary, oldHash).Scan(&target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalid
 	}
