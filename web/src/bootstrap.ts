@@ -1,3 +1,5 @@
+import {mountFooter} from './footer';
+mountFooter();
 import './theme';
 import {setupAccounts} from './accounts';
 void setupAccounts();

@@ -19,7 +19,12 @@ docker compose exec app apsis pull --provider all
 docker compose exec app apsis pull-status
 ```
 
-Built-in providers are `omm-active`, `satcat`, `gcat`, `gcat-extended`, `satcat-owners`, `satcat-sites`, `gcat-orgs`, `socrates`, `noaa-kp`, and `noaa-f107`. `all` runs them sequentially. Recent requests are deferred by provider safety intervals; failed providers pause until investigated. The browser serves assets, Earth imagery, and runtime workers locally. Its content security policy permits only same-origin connections.
+Built-in providers are `supgp-iss`, `supgp-gps`, `launches-upcoming`, `launches-recent`, `omm-active`, `omm-debris`, `omm-rocket-bodies`, `omm-geo-zone`, `omm-analyst`, `satcat`, `gcat`, `gcat-extended`, `satcat-owners`, `satcat-sites`, `gcat-orgs`, `socrates`, `noaa-kp`, and `noaa-f107`. `all` runs them sequentially. Recent requests are deferred by provider safety intervals; failed providers pause until investigated. The browser serves assets, Earth imagery, and runtime workers locally. Its content security policy permits only same-origin connections.
+
+Orbital coverage combines CelesTrak's active group, debris-name (`NAME=DEB`), rocket-body-name (`NAME=R%2FB`), GEO protected zone plus (`SPECIAL=GPZ-PLUS`), and analyst group queries. These documented selections broaden debris, rocket-body, and inactive GEO coverage; they are not a complete catalog or a guarantee of object classification. Inactive LEO payloads remain incompletely covered. Object types and operational status still come from confirmed SATCAT/GCAT enrichment. Unnamed analyst objects display their NORAD identifier. Overlapping elements deduplicate while each source observation and all orbital history remain retained. See [CelesTrak GP query documentation](https://celestrak.org/NORAD/documentation/gp-data-formats.php).
+
+CelesTrak pulls share a database lock across feeds and replicas. An HTTP or validation failure pauses the CelesTrak family until the failed provider is investigated and explicitly resumed. Missing-archive backfills cannot bypass CelesTrak request floors. Development without the scheduled override remains offline; local files can seed the same importer.
+
 
 ```sh
 docker compose logs -f app
@@ -160,7 +165,11 @@ The override mounts [deploy/schedules.json](deploy/schedules.json) read-only and
 
 | Provider | Shipped interval | Enforced request floor | Basis |
 | --- | --- | --- | --- |
-| `omm-active` | 2 hours | 2 hours | CelesTrak documents GP updates every two hours. |
+| `supgp-iss` | 2 hours | 2 hours | CelesTrak requests a two-hour floor for SupGP. |
+| `supgp-gps` | 24 hours | 2 hours | Daily almanac-derived product; conservative default with the SupGP request floor. |
+| All `omm-*` providers | 2 hours | 2 hours | CelesTrak documents GP updates every two hours. |
+| `launches-upcoming`, `launches-recent` | 6 hours | 1 hour per feed | Conservative application policy below LL2’s anonymous 15 requests/hour limit; shared locking and failure pause. |
+| `socrates` | 12 hours | 12 hours | Conservative interval above the documented 10–11 hour update cadence. |
 | `satcat` | 24 hours | 12 hours | CelesTrak describes manual updates once or twice daily; default checks once daily. |
 | `gcat`, `gcat-extended` | 24 hours | 24 hours | Conservative application policy; GCAT does not publish a numerical polling limit in the referenced documentation. |
 | Code dictionaries | 168 hours | 24 hours | Conservative application policy for slowly changing reference tables; not a claimed provider rate limit. |
@@ -273,8 +282,76 @@ Expand **Investigation · capture and export your work** in Analysis. Give the i
 
 Analysis is organized into **Evidence & investigation**, **Earth-orbit SSA**, **Observation & access**, and **Catalog intelligence**. Added tools cover nominal close approaches and published reports, decay trends, orbital discontinuities, space-weather context, optical observation windows, sampled regional access, fleet/plane grouping, launch families, related objects, and source agreement/briefings. Each supports investigation capture, frozen-evidence reproduction, and explicit latest-data reruns. Desktop uses grouped navigation; mobile uses a categorized selector.
 
-Public **SOCRATES Plus**, **NOAA Kp**, and **NOAA F10.7** feeds now use the existing archived, locked ingestion pipeline. Deployment schedules are configured in `deploy/schedules.json` (8h / 3h / 24h). Default non-scheduled development still contacts no providers. Analysis reads retained data only. Raw responses stay under ignored `data/raw`; normalized observations and source metadata are retained in PostgreSQL. SOCRATES maximum-model probability is explicitly distinct from covariance-based collision probability, and Apsis's own OMM screening computes no Pc. Space-Track authentication and native CDM normalization remain the next source integration. See [Earth-SSA methods, limits, source formats and recovery](docs/earth-ssa.md).
+Public **SOCRATES Plus**, **NOAA Kp**, and **NOAA F10.7** feeds now use the existing archived, locked ingestion pipeline. Deployment schedules are configured in `deploy/schedules.json` (12h / 3h / 24h). Default non-scheduled development still contacts no providers. Analysis reads retained data only. Raw responses stay under ignored `data/raw`; normalized observations and source metadata are retained in PostgreSQL. SOCRATES maximum-model probability is explicitly distinct from covariance-based collision probability, and Apsis's own OMM screening computes no Pc. Space-Track authentication and native CDM ingestion remain deferred pending an approved access model. See [Earth-SSA methods, limits, source formats and recovery](docs/earth-ssa.md).
 
 ### Workbench interface
 
 The interface follows the Workbench style direction: blue actions, slate surfaces, compact, underlined workspace tabs, 16 px base text, supporting text at least 14 px, balanced spacing, and aligned numeric values. Light and dark palettes use the same hierarchy. Explore/Analysis tabs and desktop analysis groups remain visible. Supporting sections use labeled Show/Hide controls instead of small disclosure arrows. Existing system and saved theme preferences remain supported. The original candidate [stylebooks](docs/stylebooks/index.html) remain available for reference.
+
+
+## Launch tracking
+
+Analysis → Catalog intelligence → **Launch tracking** shows upcoming and recent Earth-origin orbital launches using [The Space Devs’ Launch Library 2](https://ll.thespacedevs.com/docs/). The 2.3.0 normal-mode adapter imports the nearest 100 upcoming and latest 100 previous launches, excludes suborbital launches in the query, and never follows pagination. This is a bounded operational window, not a complete launch history. The provider’s total and pagination indicator remain in frozen source evidence. Known non-Earth launch origins are excluded; unknown origins remain unknown. Earth-origin missions can have non-Earth destinations, shown separately as mission context.
+
+Published NET (“no earlier than”), date precision, windows, status, provider, vehicle, site, mission and target orbit remain source-reported. Do not interpret estimated dates as confirmed liftoff times. Search and date/view filters operate on retained snapshots. Changes compare NET, windows, precision and status against the most recent differing retained observation of the same LL2 UUID, with both file hashes and the earlier snapshot timestamp. Without a previous observation, schedule change is unknown. Absence from a later bounded page does not prove cancellation. Raw responses and normalized snapshot history remain retained.
+
+Catalog links require an exact `YYYY-NNN` LL2 launch designator and the corresponding catalog `OBJECT_ID` prefix. Names, operators and dates never create identity matches. Missing associations can reflect cataloging delay or missing elements. The existing **Launch families** analysis remains available for exploring cataloged payloads, stages and debris. Launch tracking can capture, export and reproduce investigations without provider requests, including when no orbital catalog is loaded.
+
+Deployment intervals live in `deploy/schedules.json`, defaulting to six hours per feed. The one-hour request floor per feed is Apsis policy, not a claimed LL2 requirement; the [documented anonymous limit](https://ll.thespacedevs.com/docs/) is 15 requests/hour. Manual, scheduled, replica and backfill calls share persisted floors; launch feeds share a database lock and pause after an HTTP/validation failure. `Retry-After` is honored. Other programs sharing your public IP also consume the provider quota. Requests are conditional when validators are available. Browsing never pulls providers, and default development remains offline.
+
+Explicit production seed (raw captures are saved under ignored `data/raw/launches-*`):
+
+```sh
+docker compose exec app apsis pull --provider launches-upcoming
+docker compose exec app apsis pull --provider launches-recent
+```
+
+Offline seed/testing accepts LL2 page JSON through the same importer:
+
+```sh
+docker compose exec app apsis import --kind ll2 --file /data/launches.json --source tsd-launches-upcoming
+```
+
+Synthetic offline fixture: `internal/catalog/testdata/launches.json`. Schema and API formats: [official LL2 OpenAPI schema](https://ll.thespacedevs.com/2.3.0/schema/). No API key or Space-Track credentials are involved.
+
+## Public information and contact
+
+Workspace footer links open a separate tab to preserve in-memory investigations. The compact footer links to `/about`, `/sources`, `/methods`, `/contact` and `/privacy`. These public pages use a separate Vite entry and do not load Cesium, workers, the catalog or workspace account controls. Both entries are embedded in the Go executable.
+
+Contact is direct email only: **apsis_support@ctrlplane.net**. Support and data-correction links open the visitor's email application. There is no contact form, submission endpoint, contact-data storage, SMTP client, mail credential configuration or automated outbound mail. A future SMTP integration requires a separately chosen provider. The Privacy page describes direct correspondence and existing account, session and audit retention.
+
+## Lifecycle and reentry
+
+Analysis → Earth-orbit SSA → **Lifecycle & reentry** combines source-reported SATCAT/GCAT events, preserved date uncertainty and disagreements, and a configurable low-perigee watch. Source-only objects remain visible even without GP elements. Stale elements and identity-review rows stay separate. Matched, dated Earth terminal reports suppress watch entries independently of report date filters. New Decay trends runs include lifecycle source context, and matched objects link directly to their retained trends.
+
+No new upstream feed, credentials or schedule is introduced. Existing raw snapshots and imports supply the evidence. Investigations freeze the derived reports with raw source hashes and relevant orbital records for offline reproduction. See [lifecycle methods, coverage and limits](docs/earth-ssa.md#lifecycle-and-reentry-tracking).
+
+
+## GP–SupGP comparison
+
+Analysis → Evidence & investigation → **GP–SupGP comparison** compares two explicitly selected retained solutions at identical UTC instants using Satellite.js SGP4 in TEME. The initial public CelesTrak feeds are `SOURCE=ISS-E` and `SOURCE=GPS-A`. Both use JSON/OMM and an enforced two-hour floor. Deployment intervals in `deploy/schedules.json` are two hours for ISS and 24 hours for the almanac-derived GPS product. No authenticated Space-Track access is used. Ordinary development and browser analysis never contact providers.
+
+SupGP imports use `--kind supgp` and remain in the analysis snapshot store, separate from `objects`, `elements` and GP history. They cannot change Explore's default GP solution or add unmatched objects to the globe. Raw JSON responses are archived in ignored `data/raw/supgp-*`; normalized source metadata, source observations, same-epoch revisions and all prior snapshots remain retained. A source failure stops the shared CelesTrak family for human investigation; explicit resume and request floors still apply.
+
+Choose an object, GP history entry, SupGP source/variant, UTC start, 1/6/24-hour window and 15/30/60/300-second sample interval. The selector returns the newest 200 distinct SupGP solutions per catalog ID and discloses truncation; all database history remains stored. Repeated identical solutions show their latest source observation. The default supplemental choice prefers nominal solutions in the newest import, nearest the requested start. Names never establish identity: catalog IDs must agree, and supplied international designators must be valid and compatible. Conflicts stop the calculation. Missing SupGP coverage is reported explicitly.
+
+Metrics are start separation, arithmetic sample RMS, sampled maximum/time, and signed radial/along-track/cross-track components in the GP orbital basis, for SupGP minus GP. Failed samples are counted and excluded from metrics. The table shows up to 200 samples spanning the entire window and including the sampled maximum; every successful sample contributes to statistics. Source-provided fit RMS is shown literally, with no assumed units, and is not confused with the calculated trajectory-separation RMS. Neither quantity is covariance, collision probability or independently measured position error.
+
+Optional explicit `VALID_FROM`, `VALID_TO` and `MANEUVER_TIME` metadata are honored when provided in imported OMM records. These are supported metadata keys, not a claim that the configured public feeds publish them. Out-of-validity windows require an explicit extrapolation choice; a declared maneuver cannot be crossed by one run, and a `[PM]` variant cannot be used before its declared transition. Missing boundaries remain Unknown; epoch offsets report forward/backward propagation and never establish validity. No fit span or maneuver date is invented from adjacent epochs or a name marker. SGP4-XP/unsupported frames and models are rejected.
+
+Investigations embed the chosen GP record and selected SupGP solution with element hashes, the GP imported-snapshot hash and the supplemental raw-source hash. Original GP HTTP responses remain archived and linked through pull records. They reproduce without a catalog or provider requests. Editing comparison controls and running reads retained data again. Rerun with latest refreshes GP and the captured supplemental source/variant, selecting the nearest-epoch solution in its newest import; it does not silently switch to another source or maneuver variant. The normalized selected-evidence hash is distinct from the raw source snapshot hash carried by the solution.
+
+Explicit production seed:
+
+```sh
+docker compose exec app apsis pull --provider supgp-iss
+docker compose exec app apsis pull --provider supgp-gps
+```
+
+Offline import:
+
+```sh
+docker compose exec app apsis import --kind supgp --file /data/supplemental.json --source celestrak-supgp-iss-e
+```
+
+References: [CelesTrak SupGP](https://celestrak.org/NORAD/elements/supplemental/), [documented queries](https://celestrak.org/NORAD/documentation/sup-gp-queries.php), [usage policy](https://celestrak.org/usage-policy.php). The comparison measures source disagreement; evaluating actual accuracy requires suitable independent reference data.

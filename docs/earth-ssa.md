@@ -1,13 +1,13 @@
 # Earth-centric SSA and analysis
 
-Apsis keeps Earth-orbit exploration separate from analysis. The expanded workspace groups thirteen tools into four categories; it does not add Moon, planetary, asteroid, or interplanetary tracking.
+Apsis keeps Earth-orbit exploration separate from analysis. The expanded workspace groups sixteen tools into four categories; it does not add Moon, planetary, asteroid, or interplanetary tracking.
 
 | Category | Tools | Basis |
 |---|---|---|
-| Evidence & investigation | Orbital history, What changed?, Sources & briefing | Retained elements, import comparisons, confirmed/unconfirmed enrichment and source disagreement |
-| Earth-orbit SSA | Close approaches, Decay trends, Orbital changes, Space weather | Nominal SGP4 geometry, element history, and explicitly sourced external observations/reports |
+| Evidence & investigation | Orbital history, What changed?, Sources & briefing, GP–SupGP comparison | Retained elements, import comparisons, confirmed/unconfirmed enrichment and source disagreement |
+| Earth-orbit SSA | Close approaches, Lifecycle & reentry, Decay trends, Orbital changes, Space weather | Nominal SGP4 geometry, element history, and explicitly sourced external observations/reports |
 | Observation & access | Place-based passes, Observation planner, Regional access | Geometric visibility, approximate lighting, and sampled site access |
-| Catalog intelligence | Fleets & planes, Launch families, Related objects | Confirmed group facets, launch identifiers, and labeled orbital-similarity heuristics |
+| Catalog intelligence | Fleets & planes, Launch tracking, Launch families, Related objects | Confirmed group facets, launch identifiers, and labeled orbital-similarity heuristics |
 
 All new analyses use a separate worker, support cancellation, and capture frozen evidence in the investigation format. Import/export and reproduction do not need current catalog/history/provider data. Latest reruns explicitly refresh current catalog/history and, when selected, retained provider feeds. Browser analysis requests never contact providers directly.
 
@@ -15,11 +15,12 @@ All new analyses use a separate worker, support cancellation, and capture frozen
 
 | Provider | Data | Schedule in deploy/schedules.json | Application minimum |
 |---|---|---|---|
-| `socrates` | CelesTrak SOCRATES Plus raw CSV conjunction reports | 8 hours | 8 hours |
+| `launches-upcoming`, `launches-recent` | Launch Library 2 public orbital launch windows, status and mission context | 6 hours | 1 hour per feed (conservative policy) |
+| `socrates` | CelesTrak SOCRATES Plus raw CSV conjunction reports | 12 hours | 12 hours |
 | `noaa-kp` | NOAA SWPC observed planetary Kp | 3 hours | 3 hours |
 | `noaa-f107` | NOAA SWPC F10.7 radio flux observations | 24 hours | 24 hours |
 
-SOCRATES describes three runs daily. NOAA floors are conservative application policies appropriate to the observation products, not claims of published NOAA API rate limits. Intervals remain deployment configuration, and all providers share the existing persisted claims, provider locks, conditional HTTP requests, failure pauses, and raw archive. Default Compose without the scheduling override still makes no upstream requests.
+CelesTrak’s current usage policy describes SOCRATES updates every 10–11 hours; Apsis uses a conservative 12-hour interval. NOAA floors are conservative application policies appropriate to the observation products, not claims of published NOAA API rate limits. Intervals remain deployment configuration, and all providers share the existing persisted claims, provider locks, conditional HTTP requests, failure pauses, and raw archive. Default Compose without the scheduling override still makes no upstream requests.
 
 Explicit pulls:
 
@@ -41,7 +42,7 @@ This verifies size/hash, imports atomically, and marks the manifest accepted. Th
 
 ## Close approaches and conjunction reports
 
-The geometric tool screens one selected primary against the chosen Apsis catalog scope, excluding itself. The loaded catalog is the data actually available to Apsis, not a complete inventory of every Earth-orbit object. Current default GP ingestion is active objects; published SOCRATES reports can include secondary objects outside that Explore catalog.
+The geometric tool screens one selected primary against the chosen Apsis catalog scope, excluding itself. The loaded catalog is the data actually available to Apsis, not a complete inventory of every Earth-orbit object. GP ingestion combines selected active, debris-name, rocket-body-name, GEO-zone-plus and analyst queries. This broadens coverage without providing a complete inventory, particularly for inactive LEO payloads. Published SOCRATES reports can still include secondary objects outside that Explore catalog.
 
 Nominal screening uses TEME positions/velocities from Satellite.js, 60-second relative-motion segments, a 25 km curvature-padding heuristic, and local refinement of gated intervals to approximately 1 ms. Consecutive in-threshold segments form one event. The closest 200 events are returned with total and failure counts, epochs, miss distance, relative speed, and maximum element-age context. The search is approximate; multiple minima in one interval can be missed. Propagation failures and stale elements reduce coverage.
 
@@ -101,3 +102,27 @@ This is an explicitly normalized schema with units in field names, not a claim t
 ## Validation
 
 Go checks cover SOCRATES units/probability distinctions, NOAA records, normalized reports, malformed snapshots, atomic rollback, idempotency, provenance and migration with retained analysis kinds. Numerical checks in `web/scripts/ssa-calculations.cjs` cover SHA-256 vectors, high-speed encounters between coarse samples, refinement, relative speed, continuous-event grouping, trends/revisions, sunlight/eclipse, dateline regions and access gaps. `web/scripts/ssa-smoke.cjs` checks all ten added tools, public retained data, capture/export/import, reproduction with an empty catalog and no source API reads, mobile navigation, themes and region-pick cancellation. Existing Explore, investigation and workspace regression checks remain applicable.
+
+## Launch tracking
+
+The launch-event tool uses retained LL2 2.3.0 pages and source-reported time precision. It compares retained schedule/status changes, exposes exact designator matches to catalog objects, and supports frozen investigation reproduction. See [launch tracking, limits and deployment](../README.md#launch-tracking). Launch schedules and launch-family analysis remain distinct: a published launch is not a complete list of cataloged objects or proof of orbit insertion.
+
+## Lifecycle and reentry tracking
+
+**Earth-orbit SSA → Lifecycle & reentry** reads retained SATCAT/GCAT observations and current retained orbital elements. It does not contact upstream providers. The default report range covers the last 30 UTC calendar days; the low-perigee watch uses captured run UTC independently of the simulation clock and report date filters.
+
+SATCAT decay dates and reported decayed status remain provider reports. GCAT's `DDate` ends a phase, so it is interpreted with `Status` and `Primary`: R is natural reentry, D active deorbit, L landing, LF failed landing, and AR/AL variants identify attached cases. Docking, renaming, explosions, lost tracking, escape, and targeted suborbital codes are not reclassified as Earth reentry. Known non-Earth centers are excluded. Missing centers stay unknown. Original phase/date/status fields are retained and hydrated from existing raw rows, so previously imported snapshots need no new download.
+
+Only unqualified valid calendar days or supported exact timestamps are placed in the report date range. Vague, uncertain (`?`), scheduled (`s`), unsupported and missing dates remain literal in a separate view. A reported day disagreement requires disjoint day sets across different sources for a compatible source-reported identifier or confirmed catalog association. Unknown dates, rejected/review associations, and multiple phases from one source cannot alone establish a source disagreement. Same-day timing differences are not assessed. Source-only objects remain visible without orbital elements or globe actions.
+
+The watch uses positive mean perigee at or below a configurable threshold (default 200 km) with a maximum element age (default 72 hours). Stale low-perigee elements are shown separately; future epochs and invalid/below-surface mean perigees are excluded from the current watch. A matched Earth terminal report with an unqualified date no later than run UTC suppresses its watch entry. When an exact source time is available it is also checked, so a future same-day report does not suppress the watch. Minute-precision times are normalized to the start of that minute; the original precision remains visible in the literal source date. Matched terminal context is retained even outside the report date range so narrowing that range cannot revive a source-reported terminal object. Uncertain terminal reports remain labeled for review rather than becoming dated facts.
+
+`GET /api/lifecycle?from=YYYY-MM-DD&to=YYYY-MM-DD` returns compact derived evidence from the latest observation per source record (including retained phases and manually reviewed identity decisions), with a 10,000-report cap and explicit truncation. It also includes undated/uncertain reports and matched terminal context outside the requested dates. The envelope SHA-256 describes the normalized evidence array; each report carries its original raw snapshot SHA-256, source, record identity and observation timestamp. Raw data and all prior observations stay in the existing stores. Tables show up to 200 rows each.
+
+Lifecycle investigations capture relevant orbital records and derived report evidence, support offline reproduction, and rerun explicitly against latest retained data. Editing lifecycle controls releases the captured evidence pin; Run analysis reloads retained data for the new date/threshold range. The dedicated Reproduce action continues to use the original frozen inputs and evidence. Globe and Decay trends actions are available for matched objects with captured elements. Existing single-object Decay trends adds a source lifecycle table on new runs; older captured decay runs retain their original computation when reproduced.
+
+References: [SATCAT format](https://celestrak.org/satcat/satcat-format.php), [GCAT phase/status semantics](https://planet4589.org/space/gcat/web/intro/phases.html), [GCAT vague dates](https://planet4589.org/space/gcat/web/intro/vague.html). These are reported events and descriptive mean-element trends, not independently confirmed reentries, predicted reentry times, maneuver verification or impact corridors.
+
+## GP–SupGP comparison
+
+The source comparison tool uses explicitly selected retained GP and supplemental solutions. It measures common-time TEME separation and GP-relative radial, along-track and cross-track differences, with full-window sample RMS and maximum. Unknown validity remains unknown; explicit boundaries and maneuver metadata constrain runs. Source fit RMS is distinct from trajectory separation and neither establishes collision probability. See [source isolation, feeds, methods and reproduction](../README.md#gpsupgp-comparison).

@@ -165,6 +165,7 @@ func parseEnrichment(kind string, raw map[string]string) (EnrichmentRow, error) 
 	} else {
 		return row, fmt.Errorf("unknown enrichment kind %q", kind)
 	}
+	lifecycleFacts(kind, row.Fields, raw)
 	normalizeFacts(kind, row.Fields)
 	return row, nil
 }
@@ -393,6 +394,9 @@ func (idx identityIndex) match(row EnrichmentRow) (string, string, []int64) {
 }
 
 func Enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly bool) ([]EnrichmentObservation, error) {
+	return enrichment(ctx, db, target, reviewOnly, false, nil)
+}
+func enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly, lifecycleOnly bool, visit func(*EnrichmentObservation) bool) ([]EnrichmentObservation, error) {
 	identityRows, err := db.Query(ctx, `SELECT DISTINCT ON(norad_id) norad_id,coalesce(payload->>'OBJECT_ID','') FROM elements ORDER BY norad_id,epoch DESC,id DESC`)
 	if err != nil {
 		return nil, err
@@ -449,7 +453,8 @@ func Enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly 
  FROM latest l JOIN enrichment_imports i ON i.id=l.import_id JOIN enrichment_rows r ON r.import_id=l.import_id AND r.record_key=l.record_key
  LEFT JOIN LATERAL (SELECT source_url,finished_at,etag,last_modified FROM pull_runs WHERE import_id=i.id AND outcome IN ('imported','unchanged') ORDER BY id DESC LIMIT 1) p ON true
  WHERE ($1::bigint=0 OR r.norad_id=$1 OR r.designator=ANY($2::text[]) OR EXISTS(SELECT 1 FROM identity_decisions d WHERE d.observation_id=r.id AND d.object_id=$1))
- ORDER BY i.kind,i.source,r.record_key,r.row_number`, target, targetPieces)
+ AND (NOT $3::boolean OR (i.kind='satcat' AND (r.fields ? 'decay_date' OR r.fields->>'operational_status'='Decayed')) OR (i.kind='gcat' AND btrim(r.payload->>'Status') IN ('R','D','L','LF','AR','AR IN','AL','AL IN')))
+ ORDER BY i.kind,i.source,r.record_key,r.row_number`, target, targetPieces, lifecycleOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -469,6 +474,7 @@ func Enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly 
 		if err = json.Unmarshal(raw, &o.Payload); err != nil {
 			return nil, err
 		}
+		lifecycleFacts(o.Kind, o.Fields, o.Payload)
 		o.Status, o.Reason, o.Candidates = idx.match(EnrichmentRow{NORAD: o.NORAD, Designator: o.Designator, Caution: caution})
 		if d, ok := decisions[o.ID]; ok {
 			o.Decision = &d
@@ -481,6 +487,9 @@ func Enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly 
 				o.Reason = "Manually rejected association"
 				o.Candidates = append(o.Candidates, d.ObjectID)
 			}
+		}
+		if visit != nil && !visit(&o) {
+			continue
 		}
 		o.Names = resolveNames(o, names)
 		if reviewOnly && (o.Status == "matched" || o.Status == "rejected") {

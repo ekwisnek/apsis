@@ -5,7 +5,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()
 // Small, real, retained catalog subset keeps integration checks bounded. Numeric
 // completeness and fast encounter refinement are checked separately.
 await page.route('**/api/catalog',async route=>{const response=await route.fetch(),all=await response.json(),iss=all.find(r=>r.id===25544),other=all.find(r=>r.id===900),geo=all.find(r=>r.omm.MEAN_MOTION>0.99&&r.omm.MEAN_MOTION<1.01);await route.fulfill({response,json:[iss,other,geo]})});
-await page.goto(base);await page.waitForFunction(()=>/[1-9][0-9,]* propagated/.test(document.querySelector('#render-count').textContent),{},{timeout:60000});await page.locator('#search').fill('25544');await page.locator('#results button').first().click();await page.locator('#analysis-tab').click();assert.equal(await page.locator('.analysis-category').count(),4);assert.equal(await page.locator('[data-tool]').count(),13);
+await page.goto(base);await page.waitForFunction(()=>/[1-9][0-9,]* propagated/.test(document.querySelector('#render-count').textContent),{},{timeout:60000});await page.locator('#search').fill('25544');await page.locator('#results button').first().click();await page.locator('#analysis-tab').click();assert.equal(await page.locator('.analysis-category').count(),4);assert.equal(await page.locator('[data-tool]').count(),16);
 await page.locator('#investigation-panel > summary').click();await page.locator('#investigation-title').fill('Earth SSA integration');
 const tools=['decay','anomalies','weather','conjunctions','fleets','launches','related','observation','revisit','sources'];
 for(let index=0;index<tools.length;index++){

@@ -1,0 +1,5 @@
+.site-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px 28px; border-top:1px solid var(--border,#485a6d); background:var(--surface,#1d2835); color:var(--muted,#b0bfce); padding:18px 24px; font-size:14px; line-height:1.6; letter-spacing:0; text-transform:none; }
+.site-footer nav { display:flex; flex-wrap:wrap; gap:12px 24px; }
+.site-footer a { color:var(--accent,#9dc3ff); text-decoration:none; }
+.site-footer a:hover,.site-footer a[aria-current="page"] { text-decoration:underline; text-underline-offset:4px; }
+.site-footer a:focus-visible { outline:2px solid var(--accent,#9dc3ff); outline-offset:4px; }

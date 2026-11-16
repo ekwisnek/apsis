@@ -21,6 +21,10 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
+		{"supgp-iss", "supgp", "celestrak-supgp-iss-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=ISS-E&FORMAT=json"},
+		{"supgp-gps", "supgp", "celestrak-supgp-gps-a", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=GPS-A&FORMAT=json"},
+		{"launches-upcoming", "ll2", "tsd-launches-upcoming", "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?format=json&mode=normal&limit=100&ordering=net&include_suborbital=false&hide_recent_previous=true"},
+		{"launches-recent", "ll2", "tsd-launches-recent", "https://ll.thespacedevs.com/2.3.0/launches/previous/?format=json&mode=normal&limit=100&ordering=-net&include_suborbital=false"},
 		{"socrates", "socrates", "celestrak-socrates", "https://celestrak.org/SOCRATES/sort-minRange.csv"},
 		{"noaa-kp", "noaa-kp", "noaa-swpc-kp", "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"},
 		{"noaa-f107", "noaa-f107", "noaa-swpc-f107", "https://services.swpc.noaa.gov/json/f107_cm_flux.json"},
@@ -28,13 +32,30 @@ func Providers() []Provider {
 		{"gcat", "gcat", "gcat-standard", "https://planet4589.org/space/gcat/tsv/cat/satcat.tsv"},
 		{"gcat-extended", "gcat", "gcat-extended", "https://planet4589.org/space/gcat/tsv/cat/satcat100k.tsv"},
 		{"omm-active", "omm-json", "celestrak-active", "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"},
+		{"omm-debris", "omm-json", "celestrak-debris", "https://celestrak.org/NORAD/elements/gp.php?NAME=DEB&FORMAT=json"},
+		{"omm-rocket-bodies", "omm-json", "celestrak-rocket-bodies", "https://celestrak.org/NORAD/elements/gp.php?NAME=R%2FB&FORMAT=json"},
+		{"omm-geo-zone", "omm-json", "celestrak-geo-zone", "https://celestrak.org/NORAD/elements/gp.php?SPECIAL=GPZ-PLUS&FORMAT=json"},
+		{"omm-analyst", "omm-json", "celestrak-analyst", "https://celestrak.org/NORAD/elements/gp.php?GROUP=analyst&FORMAT=json"},
 		{"satcat-owners", "satcat-owners", "celestrak-owners", "https://celestrak.org/satcat/sources.php"},
 		{"satcat-sites", "satcat-sites", "celestrak-sites", "https://celestrak.org/satcat/launchsites.php"},
 		{"gcat-orgs", "gcat-orgs", "gcat-organizations", "https://planet4589.org/space/gcat/tsv/tables/orgs.tsv"},
 	}
 }
 
+func isGPProvider(name string) bool {
+	switch name {
+	case "omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps":
+		return true
+	}
+	return false
+}
+
+func isCelestrakProvider(name string) bool {
+	return isGPProvider(name) || name == "satcat" || name == "satcat-owners" || name == "satcat-sites" || name == "socrates"
+}
+
 type PullResult struct {
+	Message          string     `json:"message,omitempty"`
 	RunID            int64      `json:"run_id"`
 	Provider         string     `json:"provider"`
 	Outcome          string     `json:"outcome"`
@@ -74,6 +95,44 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}
 	defer lock.Rollback(context.Background())
 	var acquired bool
+	if isCelestrakProvider(provider.Name) {
+		if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819304,0)").Scan(&acquired); e != nil {
+			return result, e
+		}
+		if !acquired {
+			next := time.Now().Add(time.Minute)
+			result.Outcome, result.Message, result.NextEligible = "deferred", "Another CelesTrak pull is running", &next
+			return result, nil
+		}
+		var paused string
+		e = db.QueryRow(ctx, "SELECT provider FROM schedule_state WHERE halted AND provider = ANY($1) ORDER BY provider LIMIT 1", []string{"omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps", "satcat", "satcat-owners", "satcat-sites", "socrates"}).Scan(&paused)
+		if e != nil && e != pgx.ErrNoRows {
+			return result, e
+		}
+		if e == nil {
+			result.Outcome, result.Message = "deferred", "Orbital pulls paused; investigate and resume "+paused
+			return result, nil
+		}
+	}
+	if provider.Kind == "ll2" {
+		if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819305,0)").Scan(&acquired); e != nil {
+			return result, e
+		}
+		if !acquired {
+			next := time.Now().Add(time.Minute)
+			result.Outcome, result.Message, result.NextEligible = "deferred", "Another launch pull is running", &next
+			return result, nil
+		}
+		var paused string
+		e = db.QueryRow(ctx, "SELECT provider FROM schedule_state WHERE halted AND provider IN ('launches-upcoming','launches-recent') ORDER BY provider LIMIT 1").Scan(&paused)
+		if e != nil && e != pgx.ErrNoRows {
+			return result, e
+		}
+		if e == nil {
+			result.Outcome, result.Message = "deferred", "Launch pulls paused; investigate and resume "+paused
+			return result, nil
+		}
+	}
 	if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819303,hashtext($1))", provider.Name).Scan(&acquired); e != nil {
 		return result, e
 	}
@@ -107,7 +166,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			if retry != nil && retry.After(next) {
 				next = *retry
 			}
-			if !backfill && time.Now().Before(next) {
+			if (!backfill || isCelestrakProvider(provider.Name) || provider.Kind == "ll2") && time.Now().Before(next) {
 				result.Outcome = "deferred"
 				result.NextEligible = &next
 				return result, nil

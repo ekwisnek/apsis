@@ -20,7 +20,7 @@ import (
 )
 
 func analysisKind(kind string) bool {
-	return kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
+	return kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
 }
 func parseAnalysisTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
@@ -47,6 +47,12 @@ func readAnalysis(r io.Reader, kind string, visit func(map[string]any) error) er
 			return fmt.Errorf("analysis snapshot exceeds one million rows")
 		}
 		return visit(row)
+	}
+	if kind == "supgp" {
+		return readSupGP(r, emit)
+	}
+	if kind == "ll2" {
+		return readLaunches(r, emit)
 	}
 	if kind == "socrates" {
 		reader := csv.NewReader(r)
@@ -261,9 +267,9 @@ func ImportAnalysis(ctx context.Context, db *pgxpool.Pool, path, kind, source st
 
 // AnalysisSources exposes retained normalized data. Requests never pull providers.
 func AnalysisSources(ctx context.Context, db *pgxpool.Pool, category string, primary int64) ([]map[string]any, error) {
-	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(kind,source) id,kind,source,filename,sha256,observed_at,imported_at,record_count FROM enrichment_imports WHERE ($1='weather' AND kind IN ('noaa-kp','noaa-f107')) OR ($1='conjunctions' AND kind IN ('socrates','cdm')) ORDER BY kind,source,imported_at DESC,id DESC)
+	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(kind,source) id,kind,source,filename,sha256,observed_at,imported_at,record_count FROM enrichment_imports WHERE ($1='weather' AND kind IN ('noaa-kp','noaa-f107')) OR ($1='conjunctions' AND kind IN ('socrates','cdm')) OR ($1='launch-events' AND kind='ll2') ORDER BY kind,source,imported_at DESC,id DESC)
  SELECT i.id,i.kind,i.source,i.filename,i.sha256,i.observed_at,i.imported_at,coalesce(p.source_url,''),i.record_count,
- coalesce((SELECT jsonb_agg(x.data ORDER BY x.row_number) FROM (SELECT r.data,r.row_number FROM analysis_rows r WHERE r.import_id=i.id AND ($2::bigint=0 OR $1='weather' OR (r.data->>'primary_id')::bigint=$2 OR (r.data->>'secondary_id')::bigint=$2) ORDER BY r.row_number LIMIT 10000) x),'[]') FROM latest i LEFT JOIN LATERAL(SELECT source_url FROM pull_runs WHERE import_id=i.id AND outcome IN ('imported','unchanged','revalidated') ORDER BY id DESC LIMIT 1)p ON true ORDER BY i.kind,i.source`, category, primary)
+ coalesce((SELECT jsonb_agg(x.data ORDER BY x.row_number) FROM (SELECT CASE WHEN i.kind='ll2' THEN r.data || coalesce((SELECT jsonb_build_object('previous_net',p.data->'net','previous_status',p.data->'status','previous_window_start',p.data->'window_start','previous_window_end',p.data->'window_end','previous_precision',p.data->'precision','previous_sha256',pi.sha256,'previous_source',pi.source,'previous_observed_at',pi.observed_at) FROM analysis_rows p JOIN enrichment_imports pi ON pi.id=p.import_id WHERE pi.kind='ll2' AND pi.id<i.id AND p.data ? 'id' AND p.data->>'id'=r.data->>'id' AND (p.data->'net',p.data->'status',p.data->'window_start',p.data->'window_end',p.data->'precision') IS DISTINCT FROM (r.data->'net',r.data->'status',r.data->'window_start',r.data->'window_end',r.data->'precision') ORDER BY pi.imported_at DESC,pi.id DESC LIMIT 1),'{}'::jsonb) ELSE r.data END AS data,r.row_number FROM analysis_rows r WHERE r.import_id=i.id AND ($2::bigint=0 OR $1 IN ('weather','launch-events') OR (r.data->>'primary_id')::bigint=$2 OR (r.data->>'secondary_id')::bigint=$2) ORDER BY r.row_number LIMIT 10000) x),'[]') FROM latest i LEFT JOIN LATERAL(SELECT source_url FROM pull_runs WHERE import_id=i.id AND outcome IN ('imported','unchanged','revalidated') ORDER BY id DESC LIMIT 1)p ON true ORDER BY i.kind,i.source`, category, primary)
 	if err != nil {
 		return nil, err
 	}

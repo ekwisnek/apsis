@@ -6,6 +6,22 @@
       "interval": "2h"
     },
     {
+      "provider": "omm-debris",
+      "interval": "2h"
+    },
+    {
+      "provider": "omm-rocket-bodies",
+      "interval": "2h"
+    },
+    {
+      "provider": "omm-geo-zone",
+      "interval": "2h"
+    },
+    {
+      "provider": "omm-analyst",
+      "interval": "2h"
+    },
+    {
       "provider": "satcat",
       "interval": "24h"
     },
@@ -31,7 +47,7 @@
     },
     {
       "provider": "socrates",
-      "interval": "8h"
+      "interval": "12h"
     },
     {
       "provider": "noaa-kp",
@@ -39,6 +55,22 @@
     },
     {
       "provider": "noaa-f107",
+      "interval": "24h"
+    },
+    {
+      "provider": "launches-upcoming",
+      "interval": "6h"
+    },
+    {
+      "provider": "launches-recent",
+      "interval": "6h"
+    },
+    {
+      "provider": "supgp-iss",
+      "interval": "2h"
+    },
+    {
+      "provider": "supgp-gps",
       "interval": "24h"
     }
   ]

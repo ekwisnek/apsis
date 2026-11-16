@@ -2,5 +2,7 @@ web/node_modules/
 internal/server/dist/*
 !internal/server/dist/.gitkeep
 .env
+.env.*
+!.env.example
 bin/
 /data/

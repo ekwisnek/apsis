@@ -21,13 +21,15 @@ import (
 // daily is a deliberately conservative application policy, not a provider claim.
 func PolicyMinimum(provider string) time.Duration {
 	switch provider {
+	case "launches-upcoming", "launches-recent":
+		return time.Hour
 	case "socrates":
-		return 8 * time.Hour
+		return 12 * time.Hour
 	case "noaa-kp":
 		return 3 * time.Hour
 	case "noaa-f107":
 		return 24 * time.Hour
-	case "omm-active":
+	case "omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps":
 		return 2 * time.Hour
 	case "satcat":
 		return 12 * time.Hour

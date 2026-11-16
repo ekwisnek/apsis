@@ -2,3 +2,6 @@
 web/node_modules
 data
 bin
+
+.env
+.env.*

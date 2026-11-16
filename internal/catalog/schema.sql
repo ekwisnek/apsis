@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS pull_runs (
 );
 CREATE INDEX IF NOT EXISTS pull_provider_history ON pull_runs(provider,id DESC);
 ALTER TABLE enrichment_imports DROP CONSTRAINT IF EXISTS enrichment_imports_kind_check;
-ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm'));
+ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp'));
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS omm_import_id bigint REFERENCES imports(id);
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS pull_import_history ON pull_runs(import_id,id DESC);
@@ -145,3 +145,10 @@ CREATE TABLE IF NOT EXISTS app_profiles (
     profile jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(profile)='object')
 );
 CREATE INDEX IF NOT EXISTS app_auth_login_history ON app_auth_events(subject_id,created_at DESC) WHERE action='login';
+
+CREATE INDEX IF NOT EXISTS analysis_launch_identity ON analysis_rows ((data->>'id'),import_id) WHERE data ? 'id';
+
+-- Remove the unshipped contact-form prototype. Contact is direct email only.
+DROP TABLE IF EXISTS contact_rate_limits;
+
+CREATE INDEX IF NOT EXISTS analysis_supgp_object ON analysis_rows ((data->>'NORAD_CAT_ID'),import_id) WHERE data ? 'NORAD_CAT_ID';

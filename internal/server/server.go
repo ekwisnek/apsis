@@ -81,10 +81,48 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 		}
 		write(w, digest)
 	})
+	mux.HandleFunc("GET /api/supgp", func(w http.ResponseWriter, r *http.Request) {
+		id, e := strconv.ParseInt(r.URL.Query().Get("object"), 10, 64)
+		if e != nil || id < 1 || id > 999999999 {
+			http.Error(w, "object must be a NORAD identifier", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		data, e := catalog.SupGPSources(ctx, db, id)
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		write(w, data)
+	})
+	mux.HandleFunc("GET /api/lifecycle", func(w http.ResponseWriter, r *http.Request) {
+		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+		for _, value := range []string{from, to} {
+			if value != "" {
+				if _, err := time.Parse("2006-01-02", value); err != nil {
+					http.Error(w, "dates must be YYYY-MM-DD", 400)
+					return
+				}
+			}
+		}
+		if from != "" && to != "" && from > to {
+			http.Error(w, "from must not follow to", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		data, err := catalog.LifecycleSources(ctx, db, from, to)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		write(w, data)
+	})
 	mux.HandleFunc("GET /api/ssa-data", func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Query().Get("kind")
-		if kind != "weather" && kind != "conjunctions" {
-			http.Error(w, "kind must be weather or conjunctions", 400)
+		if kind != "weather" && kind != "conjunctions" && kind != "launch-events" {
+			http.Error(w, "kind must be weather, conjunctions, or launch-events", 400)
 			return
 		}
 		var id int64
@@ -232,6 +270,17 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 		write(w, records)
 	})
 	sub, _ := fs.Sub(assets, "dist")
+	for _, path := range []string{"/about", "/sources", "/methods", "/contact", "/privacy"} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			data, err := fs.ReadFile(sub, "info.html")
+			if err != nil {
+				http.Error(w, "information page unavailable", 503)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(data)
+		})
+	}
 	mux.Handle("GET /", http.FileServer(http.FS(sub)))
 	protected := withAuth(db, mux, settings.SecureCookies)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

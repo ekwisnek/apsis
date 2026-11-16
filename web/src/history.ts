@@ -1,7 +1,7 @@
 import type {History} from './types';
 export const historyMetrics={perigee:'Mean perigee · km',apogee:'Mean apogee · km',inclination:'Inclination · °',period:'Period · min'};
 export type Metric=keyof typeof historyMetrics;
-export function orbitalMetric(h:History,key:Metric){
+export function orbitalMetric(h:Pick<History,'omm'>,key:Metric){
  const n=h.omm.MEAN_MOTION,e=h.omm.ECCENTRICITY;
  const a=Math.cbrt(398600.8/Math.pow(n*2*Math.PI/86400,2));
  return key==='period'?1440/n:key==='inclination'?h.omm.INCLINATION:a*(key==='perigee'?1-e:1+e)-6378.135;

@@ -64,8 +64,16 @@ func Normalize(raw []byte) (map[string]any, int64, time.Time, error) {
 		return nil, 0, time.Time{}, fmt.Errorf("invalid EPOCH: %w", err)
 	}
 	m["EPOCH"] = epoch.UTC().Format(time.RFC3339Nano)
-	if name, ok := m["OBJECT_NAME"].(string); !ok || strings.TrimSpace(name) == "" {
-		return nil, 0, time.Time{}, fmt.Errorf("missing OBJECT_NAME")
+	if value := m["OBJECT_NAME"]; value != nil {
+		name, ok := value.(string)
+		if !ok {
+			return nil, 0, time.Time{}, fmt.Errorf("invalid OBJECT_NAME")
+		}
+		if strings.TrimSpace(name) == "" {
+			m["OBJECT_NAME"] = fmt.Sprintf("NORAD %d", int64(id))
+		}
+	} else {
+		m["OBJECT_NAME"] = fmt.Sprintf("NORAD %d", int64(id))
 	}
 	return m, int64(id), epoch, nil
 }

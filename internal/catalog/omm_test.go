@@ -28,7 +28,7 @@ func TestRejectInvalid(t *testing.T) {
 	for _, tc := range []struct {
 		key   string
 		value any
-	}{{"EPOCH", "bad"}, {"NORAD_CAT_ID", 2.5}, {"ECCENTRICITY", 1}, {"MEAN_MOTION", 0}, {"INCLINATION", 181}, {"REF_FRAME", "GCRF"}, {"MEAN_ELEMENT_THEORY", "KEPLER"}, {"OBJECT_NAME", ""}, {"BSTAR", nil}} {
+	}{{"EPOCH", "bad"}, {"NORAD_CAT_ID", 2.5}, {"ECCENTRICITY", 1}, {"MEAN_MOTION", 0}, {"INCLINATION", 181}, {"REF_FRAME", "GCRF"}, {"MEAN_ELEMENT_THEORY", "KEPLER"}, {"OBJECT_NAME", 42}, {"BSTAR", nil}} {
 		t.Run(tc.key, func(t *testing.T) {
 			var m map[string]any
 			_ = json.Unmarshal([]byte(valid), &m)
@@ -38,5 +38,24 @@ func TestRejectInvalid(t *testing.T) {
 				t.Fatal("expected invalid record")
 			}
 		})
+	}
+}
+
+func TestUnnamedAnalyst(t *testing.T) {
+	for _, name := range []any{nil, "", "  "} {
+		var record map[string]any
+		_ = json.Unmarshal([]byte(valid), &record)
+		record["NORAD_CAT_ID"] = "123456789"
+		record["OBJECT_NAME"] = name
+		raw, _ := json.Marshal(record)
+		normalized, id, _, err := Normalize(raw)
+		if err != nil || id != 123456789 || normalized["OBJECT_NAME"] != "NORAD 123456789" {
+			t.Fatalf("fallback: %v %v", normalized, err)
+		}
+		delete(record, "OBJECT_NAME")
+		raw, _ = json.Marshal(record)
+		if _, _, _, err = Normalize(raw); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
