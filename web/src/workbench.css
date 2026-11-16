@@ -1,50 +1,9 @@
 /* Workbench: balanced slate surfaces, blue actions, and clear working controls. */
+@import './reference.css';
 :root {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.5;
-  --bg: #131b25;
-  --surface: #1d2835;
-  --subtle: #17212d;
-  --text: #e7edf5;
-  --strong: #e7edf5;
-  --muted: #b0bfce;
-  --secondary: #c4d0de;
-  --border: #485a6d;
-  --input: #17212d;
-  --button: #1d2835;
-  --hover: #29394c;
-  --chip: #2a3e59;
-  --chip-text: #d4e5ff;
-  --accent: #9dc3ff;
-  --on-accent: #12213a;
-  --warning: #efc575;
-  --scroll: #768ba2;
-  --tooltip: #1d2835;
-  --shadow: #0005;
-  --flag-border: #b0bfce66;
-}
-:root[data-theme="light"] {
-  --bg: #e9edf1;
-  --surface: #fff;
-  --subtle: #f3f5f7;
-  --text: #203144;
-  --strong: #203144;
-  --muted: #526173;
-  --secondary: #40536a;
-  --border: #c7d0da;
-  --input: #fff;
-  --button: #fff;
-  --hover: #e8f0fc;
-  --chip: #e8f0fc;
-  --chip-text: #235ba8;
-  --accent: #235ba8;
-  --on-accent: #fff;
-  --warning: #845700;
-  --scroll: #8294a8;
-  --tooltip: #fff;
-  --shadow: #18232e26;
-  --flag-border: #52617366;
 }
 button, input, select, textarea { border-radius: 5px; }
 button { min-height: 44px; font-size: 15px; line-height: 1.4; }
@@ -72,8 +31,7 @@ header {
   height: 80px; padding: 0 24px; gap: 28px;
   border-bottom: 1px solid var(--border); background: var(--surface);
 }
-.brand { font-size: 23px; letter-spacing: 1px; }
-.mark { font-size: 26px; }
+.brand { letter-spacing: 0; }
 .workspace-tabs {
   align-self: center; align-items: stretch; justify-content: flex-start; gap: 4px;
   min-width: 0; overflow-x: auto; scrollbar-width: thin;

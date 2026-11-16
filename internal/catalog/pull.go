@@ -94,6 +94,9 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		return result, e
 	}
 	defer lock.Rollback(context.Background())
+	if _, e = lock.Exec(ctx, "SELECT pg_advisory_xact_lock_shared($1,0)", archiveLock); e != nil {
+		return result, e
+	}
 	var acquired bool
 	if isCelestrakProvider(provider.Name) {
 		if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819304,0)").Scan(&acquired); e != nil {

@@ -21,6 +21,7 @@ import (
 // rows. Each capture has a sidecar; identical payloads share a content-addressed file.
 type Snapshot struct {
 	Version      int        `json:"version"`
+	ExpiredAt    *time.Time `json:"expired_at,omitempty"`
 	Provider     string     `json:"provider"`
 	Kind         string     `json:"kind"`
 	Source       string     `json:"source"`
@@ -204,6 +205,9 @@ func readSnapshot(path string) (Snapshot, error) {
 	return s, nil
 }
 func validatePayload(path string, s Snapshot) error {
+	if s.ExpiredAt != nil {
+		return fmt.Errorf("raw snapshot intentionally expired at %s; original hash %s is retained in the manifest", s.ExpiredAt.UTC().Format(time.RFC3339), s.SHA256)
+	}
 	target := filepath.Join(filepath.Dir(path), s.Payload)
 	info, err := os.Lstat(target)
 	if err != nil {
@@ -248,6 +252,9 @@ func findSnapshot(root, provider, digest string) (string, error) {
 		s, e := readSnapshot(path)
 		if e != nil {
 			return "", e
+		}
+		if s.ExpiredAt != nil {
+			continue
 		}
 		if digest != "" && s.SHA256 != digest {
 			continue
@@ -295,6 +302,11 @@ type SeedResult struct {
 }
 
 func SeedSnapshots(ctx context.Context, db *pgxpool.Pool, root, provider string) ([]SeedResult, error) {
+	lock, err := archiveShared(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Rollback(context.Background())
 	if root == "" {
 		return nil, fmt.Errorf("snapshot directory required")
 	}
@@ -315,6 +327,9 @@ func SeedSnapshots(ctx context.Context, db *pgxpool.Pool, root, provider string)
 		if e != nil {
 			return nil, e
 		}
+		if s.ExpiredAt != nil {
+			continue
+		}
 		if provider != "" && provider != "all" && s.Provider != provider {
 			continue
 		}
@@ -324,7 +339,7 @@ func SeedSnapshots(ctx context.Context, db *pgxpool.Pool, root, provider string)
 		entries = append(entries, entry{path, s})
 	}
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("no snapshot manifests found for %q in %s", provider, root)
+		return nil, fmt.Errorf("no retained snapshot manifests found for %q in %s (expired captures cannot be seeded)", provider, root)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		a, b := entries[i].s.ArchivedAt, entries[j].s.ArchivedAt
@@ -367,6 +382,11 @@ func SeedSnapshots(ctx context.Context, db *pgxpool.Pool, root, provider string)
 // change. It verifies exact bytes first and never contacts a provider. The
 // original pull error remains in pull_runs for audit.
 func RevalidateSnapshot(ctx context.Context, db *pgxpool.Pool, path string) (ImportResult, error) {
+	lock, err := archiveShared(ctx, db)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	defer lock.Rollback(context.Background())
 	s, err := readSnapshot(path)
 	if err != nil {
 		return ImportResult{}, err

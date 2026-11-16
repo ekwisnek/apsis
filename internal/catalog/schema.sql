@@ -152,3 +152,14 @@ CREATE INDEX IF NOT EXISTS analysis_launch_identity ON analysis_rows ((data->>'i
 DROP TABLE IF EXISTS contact_rate_limits;
 
 CREATE INDEX IF NOT EXISTS analysis_supgp_object ON analysis_rows ((data->>'NORAD_CAT_ID'),import_id) WHERE data ? 'NORAD_CAT_ID';
+
+-- Raw-file lifecycle is independent of orbital/source history and pull schedules.
+CREATE TABLE IF NOT EXISTS snapshot_retention_state (
+ archive_root text PRIMARY KEY,
+ interval_seconds bigint NOT NULL,
+ next_run timestamptz NOT NULL,
+ last_started timestamptz,
+ last_finished timestamptz,
+ last_report jsonb,
+ last_error text NOT NULL DEFAULT ''
+);

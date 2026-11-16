@@ -2,6 +2,12 @@
 
 An orbital-object explorer with one Go application, embedded Vite/TypeScript browser assets, and PostgreSQL. CesiumJS renders the globe; Satellite.js propagates orbital elements in a Web Worker. Docker Compose runs one application container and one database container. There is no NATS or separate frontend service.
 
+The selected [Reference identity](docs/branding.md) supplies the SVG logo, local IBM Plex Sans headings, and shared light/dark colors across the Workbench workspace and information pages.
+
+## Tests and CI
+
+[Testing and GitHub CI](docs/testing.md) describes the hosted push/PR workflow, disposable PostgreSQL fixtures, race-enabled Go checks, browser calculation tests, Playwright reports, and Docker packaging verification. The aggregate **CI ready** check is intended for future branch protection; no protection or deployment is enabled by the workflow.
+
 ## Local development
 
 ```sh
@@ -31,7 +37,7 @@ docker compose logs -f app
 docker compose down
 ```
 
-Database data persists in the `postgres` volume. Only the application is exposed, on `127.0.0.1:8080`. Public browsing remains available; shared enrichment reviews and account management require a signed-in administrator. [Create your first administrator and configure accounts](docs/accounts.md). There are no default credentials or open registration. Application roles do not grant restricted-source access; Space-Track integration and PostgreSQL row-level security remain deferred. Configure HTTPS before sharing authenticated access.
+Database data persists in the `postgres` volume. Only the application is exposed, on all IPv4 interfaces at port 8080. Other LAN machines can use `http://<host-LAN-IP>:8080`; firewall rules are managed separately. Public browsing remains available; shared enrichment reviews and account management require a signed-in administrator. [Create your first administrator and configure accounts](docs/accounts.md). There are no default credentials or open registration. Application roles do not grant restricted-source access; Space-Track integration and PostgreSQL row-level security remain deferred. Configure HTTPS before sharing authenticated access.
 
 With native Go 1.24+ and Node 22+:
 
@@ -47,6 +53,8 @@ APSIS_AUTH_COOKIE_SECURE=false DATABASE_URL='postgres://apsis:apsis@localhost:54
 The development override exposes PostgreSQL on loopback port 5432. Build the browser before compiling Go: `internal/server/dist` is embedded into the executable. `npm run dev` starts Vite with `/api` proxied to port 8080. Runtime assets are copied locally by Vite. Production container builds compile and embed them automatically.
 
 ## Raw snapshots and offline seeding
+
+Managed raw payloads now follow a deployment-configured [retention policy](docs/retention.md): 30 days for accepted captures, 14 days for rejected captures, and daily cleanup. Latest accepted provider snapshots, conditional-pull baselines, pending captures, and explicit pins are protected. Preview with `docker compose exec app apsis snapshots-prune --dry-run`; inspect scheduling with `apsis snapshots-status`. Expiration metadata and all PostgreSQL source/orbital history remain retained.
 
 Provider responses are retained under the Git-ignored `data/raw/` directory before parsing or OMM JSON-to-NDJSON conversion. Payloads are content-addressed by SHA-256; each capture has a JSON manifest alongside it:
 

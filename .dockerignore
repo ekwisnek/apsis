@@ -5,3 +5,7 @@ bin
 
 .env
 .env.*
+
+test-results
+web/test-results
+web/playwright-report

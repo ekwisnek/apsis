@@ -37,6 +37,9 @@ func run() error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	username := flags.String("username", "", "local account username")
 	manifest := flags.String("manifest", "", "archived snapshot manifest for offline revalidation")
+	retentionFile := flags.String("retention-file", os.Getenv("APSIS_RETENTION_FILE"), "raw snapshot retention policy JSON file")
+	apply := flags.Bool("apply", false, "apply raw snapshot expiration and payload cleanup")
+	dryRun := flags.Bool("dry-run", false, "preview raw snapshot cleanup without changing files")
 	snapshotDir := flags.String("snapshot-dir", os.Getenv("APSIS_SNAPSHOT_DIR"), "raw snapshot archive directory")
 	backfill := flags.Bool("backfill-snapshots", false, "explicitly capture only missing raw responses, once, without the usual request floor")
 	file := flags.String("file", "", "local snapshot file")
@@ -50,8 +53,8 @@ func run() error {
 	kind := flags.String("kind", "omm", "import kind: omm, omm-json, satcat, gcat, socrates, noaa-kp, noaa-f107, cdm, or a dictionary kind")
 	observed := flags.String("observed-at", "", "enrichment snapshot timestamp (RFC3339; defaults to import time)")
 	addr := flags.String("addr", ":8080", "HTTP listen address")
-	if command != "account-bootstrap" && command != "account-reset-password" && command != "snapshot-revalidate" && command != "serve" && command != "import" && command != "enrichment-review" && command != "pull" && command != "pull-status" && command != "review" && command != "review-history" && command != "schedule-status" && command != "schedule-resume" && command != "seed" {
-		return fmt.Errorf("usage: apsis serve | import --kind omm|satcat|gcat --file PATH --source LABEL | enrichment-review | pull --provider NAME | pull-status | seed --snapshot-dir PATH")
+	if command != "snapshots-prune" && command != "snapshots-status" && command != "account-bootstrap" && command != "account-reset-password" && command != "snapshot-revalidate" && command != "serve" && command != "import" && command != "enrichment-review" && command != "pull" && command != "pull-status" && command != "review" && command != "review-history" && command != "schedule-status" && command != "schedule-resume" && command != "seed" {
+		return fmt.Errorf("usage: apsis serve | import --kind omm|satcat|gcat --file PATH --source LABEL | enrichment-review | pull --provider NAME | pull-status | seed --snapshot-dir PATH | snapshots-prune --retention-file PATH [--dry-run|--apply] | snapshots-status")
 	}
 	if len(os.Args) > 1 {
 		if err := flags.Parse(os.Args[2:]); err != nil {
@@ -69,6 +72,33 @@ func run() error {
 	defer db.Close()
 	if err = catalog.Migrate(ctx, db); err != nil {
 		return err
+	}
+	if (*apply || *dryRun) && command != "snapshots-prune" {
+		return fmt.Errorf("--apply and --dry-run apply only to snapshots-prune")
+	}
+	if command == "snapshots-status" {
+		result, e := catalog.RetentionStatus(ctx, db)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	if command == "snapshots-prune" {
+		if *apply && *dryRun {
+			return fmt.Errorf("choose --apply or --dry-run")
+		}
+		if *retentionFile == "" {
+			return fmt.Errorf("--retention-file or APSIS_RETENTION_FILE is required")
+		}
+		policy, e := catalog.LoadRetention(*retentionFile)
+		if e != nil {
+			return e
+		}
+		result, e := catalog.PruneSnapshots(ctx, db, *snapshotDir, policy, *apply, time.Now().UTC())
+		if encodeErr := json.NewEncoder(os.Stdout).Encode(result); encodeErr != nil {
+			return encodeErr
+		}
+		return e
 	}
 	if command == "account-bootstrap" || command == "account-reset-password" {
 		if *username == "" {
@@ -213,6 +243,14 @@ func run() error {
 	if e != nil {
 		return e
 	}
+	retention, e := catalog.LoadRetention(*retentionFile)
+	if e != nil {
+		return fmt.Errorf("retention configuration: %w", e)
+	}
+	if e = catalog.ConfigureRetention(ctx, db, *snapshotDir, retention, time.Now().UTC()); e != nil {
+		return fmt.Errorf("retention configuration: %w", e)
+	}
+	catalog.StartRetention(ctx, db, *snapshotDir, retention)
 	catalog.StartScheduler(ctx, db, schedules)
 	srv := &http.Server{Addr: *addr, Handler: server.New(db, settings), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
