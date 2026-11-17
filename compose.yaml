@@ -7,6 +7,8 @@ services:
       DATABASE_URL: postgres://apsis:apsis@db:5432/apsis?sslmode=disable
       APSIS_SNAPSHOT_DIR: /snapshots
       APSIS_RETENTION_FILE: /etc/apsis/retention.json
+      APSIS_INVESTIGATION_MAX_COUNT: "${APSIS_INVESTIGATION_MAX_COUNT:-100}"
+      APSIS_INVESTIGATION_MAX_BYTES: "${APSIS_INVESTIGATION_MAX_BYTES:-268435456}"
       # Set true when serving behind HTTPS.
       APSIS_AUTH_COOKIE_SECURE: "${APSIS_AUTH_COOKIE_SECURE:-false}"
     group_add:

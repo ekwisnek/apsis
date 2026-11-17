@@ -5,9 +5,10 @@ import {accountDate,escapeAccount as esc,roleLabel} from './account-types';
 import {profileFields,readProfile} from './profile-fields';
 export type {Account} from './account-types';
 let user:Account|null=null,csrf='';
+export const currentAccount=()=>user;
 export const canReview=()=>user?.role==='administrator'&&!user.must_change_password;
-export async function accountRequest(path:string,method:string,body:unknown={}) {
- const response=await fetch(path,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(method==='GET'?{}:{body:JSON.stringify(body)})});
+export async function accountRequest(path:string,method:string,body:unknown={},headers:Record<string,string>={}) {
+ const response=await fetch(path,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,...headers},...(method==='GET'?{}:{body:JSON.stringify(body)})});
  if(!response.ok){const message=(await response.text()).trim();if(response.status===401&&path!=='/api/auth/login')document.dispatchEvent(new Event('apsis:session-expired'));throw new Error(message)}return response.json();
 }
 export async function setupAccounts(){
@@ -22,6 +23,7 @@ export async function setupAccounts(){
  async function refreshIdentity(){const ticket=++identitySequence;const response=await fetch('/api/auth/me');if(!response.ok)throw new Error('Could not check account session');const data=await response.json();if(ticket!==identitySequence)return;const previous=user;user=data.user;csrf=data.csrf_token||'';
   if(previous?.id!==user?.id||previous?.role!==user?.role||previous?.must_change_password!==user?.must_change_password){profileOwner=undefined;profileSequence++;record=null;admin.clear()}
   button.textContent=user?user.username:'Sign in';button.title=user?'Open your profile':'Sign in to Apsis';adminButton.hidden=!canReview();document.documentElement.dataset.role=canReview()?'administrator':'public_analyst';
+  document.dispatchEvent(new CustomEvent('apsis:identity',{detail:user}));
  }
  function markNavigation(){const view=location.hash.slice(1).split('/')[0];for(const [el,active] of [[button,view==='profile'],[adminButton,view==='administration']] as const){if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')}}
  async function route(){markNavigation();const view=location.hash.slice(1).split('/')[0];if(view==='profile'){try{if(!initial)await refreshIdentity();await showProfile()}catch(error){showUnavailable(profile,error)}}else if(view==='administration'){try{if(!initial)await refreshIdentity();await admin.show()}catch(error){showUnavailable(administration,error)}}}

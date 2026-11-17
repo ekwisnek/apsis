@@ -163,3 +163,18 @@ CREATE TABLE IF NOT EXISTS snapshot_retention_state (
  last_report jsonb,
  last_error text NOT NULL DEFAULT ''
 );
+
+-- Private analysis documents are separate from shared catalog/source history.
+CREATE TABLE IF NOT EXISTS saved_investigations (
+ owner_id bigint NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+ id text NOT NULL,
+ title text NOT NULL,
+ run_count integer NOT NULL CHECK(run_count BETWEEN 1 AND 10),
+ payload_bytes bigint NOT NULL CHECK(payload_bytes BETWEEN 1 AND 67108864),
+ revision text NOT NULL,
+ document json NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,id)
+);
+CREATE INDEX IF NOT EXISTS saved_investigations_owner_updated ON saved_investigations(owner_id,updated_at DESC,id);

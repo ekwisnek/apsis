@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const root = path.resolve(__dirname, '..');
 require('./test-database.cjs');
 const binary = process.env.APSIS_TEST_BINARY || path.join(root, 'bin/apsis-test');
-const env = {...process.env, DATABASE_URL: process.env.APSIS_TEST_DATABASE_URL, APSIS_AUTH_COOKIE_SECURE: 'false'};
+const env = {...process.env, DATABASE_URL: process.env.APSIS_TEST_DATABASE_URL, APSIS_AUTH_COOKIE_SECURE: 'false', APSIS_INVESTIGATION_MAX_COUNT: '100', APSIS_INVESTIGATION_MAX_BYTES: '268435456'};
 for (const name of ['APSIS_SCHEDULE_FILE', 'APSIS_RETENTION_FILE', 'APSIS_SNAPSHOT_DIR']) delete env[name];
 const port = Number(process.env.APSIS_TEST_PORT || 18080);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid APSIS_TEST_PORT');
