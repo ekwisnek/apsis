@@ -1,6 +1,6 @@
 # Investigation format v1
 
-An investigation is a named, portable collection of analysis runs. It has no owner or public URL in this milestone. Apsis keeps investigations in the current browser tab's memory; exporting the JSON file is the durable save operation. Importing adds an investigation rather than overwriting an existing one. Identity collisions create a new investigation ID; run IDs and lineage are retained.
+An investigation is a named, portable collection of analysis runs. Signed-in users can [save investigations privately to their account](saved-investigations.md), or export JSON for portable storage. Anonymous investigations remain in the current tab until exported. Importing adds an investigation rather than overwriting an existing one. Identity collisions create a new investigation ID; run IDs and lineage are retained.
 
 ## Workflow
 
@@ -10,7 +10,7 @@ An investigation is a named, portable collection of analysis runs. It has no own
 4. **Export JSON** downloads a `.apsis.json` file. **Import JSON** validates a file and reopens its last captured view. The selector retains multiple investigations for the current page session.
 5. Choose a captured run and **Reopen captured view**, **Reproduce run**, or **Rerun with latest**. Reproduction and latest reruns add derived runs; they do not overwrite the original.
 
-There are up to ten runs per investigation and a maximum formatted export/import size of 64 MiB. If a capture exceeds these limits, export the existing investigation and start another with a smaller object scope. No file is uploaded to a saved-work endpoint, and imported evidence never changes stored catalog records. Reloading the page discards unexported investigations.
+There are up to ten runs per investigation and a maximum formatted export/import size of 64 MiB. If a capture exceeds these limits, export the existing investigation and start another with a smaller object scope. Save to account uploads the captured document to private account storage; JSON import alone remains browser-side and never changes stored catalog records. Reloading the page discards unsaved tab documents. Saved account copies can be reopened from My saved investigations.
 
 ## Envelope
 
@@ -63,7 +63,7 @@ Pass reproduction requires the recorded engine version and compares counts, obje
 
 Import validates the envelope, version, identifiers, dates, ranges, provenance-reference shape, run lineage, record/result counts, and tool inputs before replacing a view. Imported strings are rendered as text. Files are not authenticated or signed: source hashes are provenance references supplied by the file, not proof of who authored it. Apsis does not fetch source URLs or contact providers while importing or reproducing. Standard application assets/settings still come from the Apsis server.
 
-No accounts, server-side saved records, alerts, shared investigation access control, or provider requests are introduced by this format. Those can attach ownership and persistence to the same model in a later milestone.
+The portable format is independent of account storage. Private saved records now attach authenticated ownership and revision protection to the same document model; sharing, alerts and provider requests are not part of that persistence feature.
 
 ## Checks
 

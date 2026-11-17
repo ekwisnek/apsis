@@ -283,3 +283,9 @@ details > summary { border-radius: 5px; }
 @media(prefers-reduced-motion: reduce) {
   .operational-status[data-operational-state="active"] .status-led::after { animation: none; opacity: .12; }
 }
+/* Account storage stays within the existing investigation disclosure. */
+.investigation-storage { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 8px; }
+.investigation-storage label { margin-top: 16px; }
+#investigation-save-state { color: var(--muted); font-size: 14px; align-self: center; }
+#investigation-delete-confirm { border: 1px solid var(--border); padding: 16px; background: var(--subtle); margin-top: 12px; }
+#investigation-delete-confirm p { margin-top: 0; overflow-wrap: anywhere; }

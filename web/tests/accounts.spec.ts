@@ -4,7 +4,7 @@ test('anonymous API access excludes profiles, administration and review writes',
   expect((await request.get('/api/catalog')).status()).toBe(200);
   expect((await request.get('/api/auth/me')).status()).toBe(200);
   expect(await (await request.get('/api/auth/me')).json()).toEqual({user: null});
-  for (const path of ['/api/profile', '/api/admin/users']) expect((await request.get(path)).status()).toBe(401);
+  for (const path of ['/api/profile', '/api/admin/users', '/api/investigations', '/api/investigations/saved-fixture']) expect((await request.get(path)).status()).toBe(401);
   expect((await request.post('/api/reviews', {data: {}})).status()).toBe(401);
 });
 

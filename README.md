@@ -4,6 +4,8 @@ An orbital-object explorer with one Go application, embedded Vite/TypeScript bro
 
 The selected [Reference identity](docs/branding.md) supplies the SVG logo, local IBM Plex Sans headings, and shared light/dark colors across the Workbench workspace and information pages.
 
+Signed-in analysts can [save private investigations](docs/saved-investigations.md), reopen captured work, and update or delete it with revision protection. Portable JSON import/export remains available.
+
 ## Tests and CI
 
 [Testing and GitHub CI](docs/testing.md) describes the hosted push/PR workflow, disposable PostgreSQL fixtures, race-enabled Go checks, browser calculation tests, Playwright reports, and Docker packaging verification. The aggregate **CI ready** check is intended for future branch protection; no protection or deployment is enabled by the workflow.
