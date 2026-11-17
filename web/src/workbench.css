@@ -324,3 +324,7 @@ details > summary { border-radius: 5px; }
 #investigations-view .investigation-storage .hint { margin: 0 0 10px; }
 .investigation-run-context { display: block; font-size: 14px; color: var(--muted); line-height: 1.5; margin-top: 5px; }
 @media(max-width:650px) { header:has(#administration-tab:not([hidden])) .workspace-tabs { flex: 1 0 100%; } }
+
+/* Region examples are guidance, never prefilled geometry. */
+textarea.region-input::placeholder { color: var(--muted); opacity: .9; }
+textarea.region-input:focus::placeholder { opacity: 0; }

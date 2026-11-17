@@ -1,3 +1,9 @@
+export const REGION_INPUT_HINT = `Paste a GeoJSON Polygon or a Feature containing one.
+FeatureCollection? Copy a Polygon feature's geometry (e.g. features[0].geometry).
+Or paste a ring of [longitude, latitude] pairs:
+[[-77,38],[-75,38],[-75,40],[-77,38]]
+Use decimal degrees; repeat the first point to close the ring.`;
+
 // Coordinate input only: no geocoding, network lookup, holes or multipolygons.
 export function parseRegion(value:string):number[][] {
  const json=JSON.parse(value),ring=Array.isArray(json)?json:json?.type==='Polygon'&&json.coordinates?.length===1?json.coordinates[0]:json?.type==='Feature'&&json.geometry?.type==='Polygon'&&json.geometry.coordinates?.length===1?json.geometry.coordinates[0]:null;

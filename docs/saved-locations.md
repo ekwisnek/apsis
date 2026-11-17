@@ -19,7 +19,10 @@ entry explicitly in the library editor.
 Places use latitude (-90–90°), longitude (-180–180°), and height above the
 ellipsoid (0–9000 meters). Regions accept a single GeoJSON Polygon, a Feature with
 that geometry, or a longitude/latitude ring in the browser; storage uses a closed
-ring. Regions allow 3–100 vertices, no holes or MultiPolygons, no self-intersections
+ring. Empty region fields show faded guidance for extracting a Polygon geometry
+from a FeatureCollection and an example longitude/latitude ring. The guidance
+disappears on focus and returns when the empty field loses focus; it never becomes
+submitted geometry. The same guidance appears in Regional access. Regions allow 3–100 vertices, no holes or MultiPolygons, no self-intersections
 or zero-area geometry, and at most 180° unwrapped longitude span. Dateline-crossing
 rings are supported. Region height supplies the sampled site height; grid spacing,
 elevation mask and search duration remain analysis settings. No PostGIS, geocoder,
