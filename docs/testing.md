@@ -158,3 +158,7 @@ Sources: [GitHub PostgreSQL services](https://docs.github.com/en/actions/tutoria
 Saved-location coverage includes private library lifecycle, owner isolation, geometry validation, stale edits, analysis reuse without changing captured evidence, and session changes during delayed requests. See [saved locations](saved-locations.md).
 
 Monitoring tests cover PostgreSQL baseline/transition processing, duplicate suppression, concurrent workers, report-update semantics, retained evidence, private watchlist/rule APIs, read/acknowledgment, and offline browser workflows. Browser monitoring fixtures invoke `alerts-run-once` only against the disposable test database; automatic workers remain disabled in the test server.
+
+Cross-run comparison coverage includes portable evidence identities, full-content checks independent of claimed hashes, metric/context compatibility, duplicate and truncated result rows, bounded previews, frozen saved-work comparisons without source reads/writes, cancellation, and late-worker isolation at logout. See [comparison methods](run-comparisons.md).
+
+Feature suites can use the worker-scoped provisioning administrator to create dedicated analyst fixtures through normal account/password APIs. This avoids exhausting the real per-user login budget as coverage grows; production authentication limits remain unchanged.
