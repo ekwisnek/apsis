@@ -8,27 +8,45 @@ Saving does not fetch providers, import source records or recalculate an analysi
 
 ## Workflow
 
-Run an analysis, expand the investigation controls, and capture a completed run.
-Choose **Save to account**. The save-state label distinguishes saved work from
-unsaved edits; JSON import/export continues to work for anonymous users too.
-At least one captured run is required, as in the existing portable format.
+Signed-in users have an **Investigations** workspace tab beside Explore and
+Analysis. It contains a searchable saved-work list, open drafts, title and notes,
+captured-run history, and evidence details. Opening saved work stays in this tab;
+choose **Open in Analysis** to inspect a captured result in its original tool.
+Reproduce and rerun actions also open Analysis and append a derived run to the
+investigation, preserving earlier runs and lineage.
 
-**My saved investigations** contains a compact list ordered by server save time.
-Choose **Open saved** to reopen captured evidence. Opening a server copy preserves
-an existing unsaved draft as a separate local document rather than overwriting it.
-**Save a copy** creates a distinct investigation with new document identity while
-retaining captured runs and their lineage. **Delete saved** requires an inline
-confirmation; an open draft remains in the tab until the analyst leaves or signs
-out, allowing an explicit re-save or export.
+From **Analysis**, choose **Add to investigation** after completing a calculation.
+The result is frozen before the destination chooser opens. Select a new named
+investigation, an open draft, or saved work, then choose **Add and save run**.
+The analysis view and inputs stay in place. Existing runs remain unchanged; a
+loaded unsaved draft is preserved and included when chosen. **Review in
+Investigations** opens the saved-work workspace without discarding the ad-hoc
+Analysis state. Canceling the chooser does not append or save a run.
 
-Edits remain local until Save is clicked. Leaving/reloading a page can discard
-unsaved changes. There is no automatic background saving. Saving an older tab's
-version cannot overwrite a newer version: the server rejects the stale revision,
-and the UI keeps the draft so the user can open the latest copy or save separately.
+Use **Save to account** for subsequent title/notes or run changes. The save-state
+label distinguishes saved work from local edits. Anonymous users retain portable
+investigation JSON capture/import/export in an Analysis disclosure, while the
+private tab and saved-work APIs require sign-in. Direct anonymous navigation to
+`#investigations` displays a sign-in guard without requesting saved work.
 
-The first persistence story keeps controls within the existing Analysis disclosure.
-A dedicated Investigations view, cross-run comparisons, reusable places/regions
-and alerts are subsequent UI/feature stories, not part of this storage change.
+The library is ordered by server save time and supports local title search.
+Opening a server copy preserves an existing unsaved draft as a separate local
+document rather than overwriting it. **Save a copy** creates a distinct
+investigation with a new document identity while retaining captured runs and
+lineage. **Delete selected saved work** requires inline confirmation; an open
+draft remains in the tab until the analyst leaves or signs out, allowing an
+explicit re-save or export.
+
+Edits remain local until Save or Add and save is clicked. Leaving/reloading can
+discard unsaved changes. There is no background saving. An older tab cannot
+silently overwrite a newer version: the server rejects stale revisions, and the
+UI keeps the draft so the user can open the latest copy or save separately.
+The tab follows theme settings, supports mobile layouts and keyboard tab
+navigation, and preserves its editor state when users switch views. Session or
+account changes clear private editor/library content and pending capture choices.
+
+This change organizes investigation review and capture; it does not add numerical
+cross-run comparisons, new analysis types, reusable places/regions, or alerts.
 
 ## Access and lifecycle
 
@@ -109,8 +127,9 @@ expire and until their owner or account lifecycle deletes them.
   CSRF, password-change requirements, HTTP status/content/ETag contracts and
   create/read/update/delete behavior.
 - `web/tests/saved-investigations.spec.ts`: real database save/reload/open,
-  retained evidence, conflicting changes without lost drafts, save-copy, deletion
-  confirmation, mobile width and clearing private editor state at logout.
+  tab visibility/keyboard access, frozen ad-hoc captures into new/existing work,
+  preserved analysis state and earlier runs, conflicts, copies, deletion, mobile
+  widths and clearing private editor state/pending captures at logout.
 
 All run through the existing hosted CI ready gate with synthetic fixtures and
 disposable PostgreSQL. See [testing](testing.md) for local commands.
