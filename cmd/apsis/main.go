@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"apsis/internal/alerts"
 	"apsis/internal/auth"
 	"apsis/internal/catalog"
 	"apsis/internal/server"
@@ -53,8 +54,8 @@ func run() error {
 	kind := flags.String("kind", "omm", "import kind: omm, omm-json, satcat, gcat, socrates, noaa-kp, noaa-f107, cdm, or a dictionary kind")
 	observed := flags.String("observed-at", "", "enrichment snapshot timestamp (RFC3339; defaults to import time)")
 	addr := flags.String("addr", ":8080", "HTTP listen address")
-	if command != "snapshots-prune" && command != "snapshots-status" && command != "account-bootstrap" && command != "account-reset-password" && command != "snapshot-revalidate" && command != "serve" && command != "import" && command != "enrichment-review" && command != "pull" && command != "pull-status" && command != "review" && command != "review-history" && command != "schedule-status" && command != "schedule-resume" && command != "seed" {
-		return fmt.Errorf("usage: apsis serve | import --kind omm|satcat|gcat --file PATH --source LABEL | enrichment-review | pull --provider NAME | pull-status | seed --snapshot-dir PATH | snapshots-prune --retention-file PATH [--dry-run|--apply] | snapshots-status")
+	if command != "alerts-run-once" && command != "snapshots-prune" && command != "snapshots-status" && command != "account-bootstrap" && command != "account-reset-password" && command != "snapshot-revalidate" && command != "serve" && command != "import" && command != "enrichment-review" && command != "pull" && command != "pull-status" && command != "review" && command != "review-history" && command != "schedule-status" && command != "schedule-resume" && command != "seed" {
+		return fmt.Errorf("usage: apsis serve | alerts-run-once | import --kind omm|satcat|gcat --file PATH --source LABEL | enrichment-review | pull --provider NAME | pull-status | seed --snapshot-dir PATH | snapshots-prune --retention-file PATH [--dry-run|--apply] | snapshots-status")
 	}
 	if len(os.Args) > 1 {
 		if err := flags.Parse(os.Args[2:]); err != nil {
@@ -232,6 +233,16 @@ func run() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(records)
 	}
+	if command == "alerts-run-once" {
+		c, e := alerts.LoadConfig(os.Getenv("APSIS_ALERT_FILE"))
+		if e != nil {
+			return e
+		}
+		if !c.Enabled {
+			return fmt.Errorf("alerts-run-once requires an enabled APSIS_ALERT_FILE")
+		}
+		return alerts.RunDue(ctx, db, c, time.Now().UTC())
+	}
 	schedules, e := catalog.LoadSchedules(os.Getenv("APSIS_SCHEDULE_FILE"))
 	if e != nil {
 		return fmt.Errorf("schedule configuration: %w", e)
@@ -250,6 +261,14 @@ func run() error {
 	if e = catalog.ConfigureRetention(ctx, db, *snapshotDir, retention, time.Now().UTC()); e != nil {
 		return fmt.Errorf("retention configuration: %w", e)
 	}
+	alertConfig, e := alerts.LoadConfig(os.Getenv("APSIS_ALERT_FILE"))
+	if e != nil {
+		return fmt.Errorf("alert configuration: %w", e)
+	}
+	if e = alerts.Configure(ctx, db, alertConfig); e != nil {
+		return e
+	}
+	alerts.Start(ctx, db, alertConfig)
 	catalog.StartRetention(ctx, db, *snapshotDir, retention)
 	catalog.StartScheduler(ctx, db, schedules)
 	srv := &http.Server{Addr: *addr, Handler: server.New(db, settings), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}

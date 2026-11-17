@@ -176,6 +176,9 @@ func Delete(ctx context.Context, db *pgxpool.Pool, actor, id int64, confirm stri
 	if _, err = tx.Exec(ctx, "DELETE FROM app_sessions WHERE user_id=$1", id); err != nil {
 		return err
 	}
+	if _, err = tx.Exec(ctx, "DELETE FROM watchlists WHERE owner_id=$1", id); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, "DELETE FROM saved_locations WHERE owner_id=$1", id); err != nil {
 		return err
 	}

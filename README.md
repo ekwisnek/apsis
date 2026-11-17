@@ -369,3 +369,7 @@ References: [CelesTrak SupGP](https://celestrak.org/NORAD/elements/supplemental/
 ## Reusable places and regions
 
 Signed-in analysts can manage a private library in **Investigations → Saved places & regions** and reuse it in passes, observation planning and regional access. Loading copies coordinates into the current tool; saved investigation evidence remains frozen. See [saved locations](docs/saved-locations.md) for geometry limits, ownership, revision checks and API details.
+
+## Watchlists and in-app alerts
+
+Signed-in users can configure private watchlists and rules under **Investigations → Watchlists & alerts**. The Go backend evaluates retained public SOCRATES reports, low mean perigee and same-source mean-element changes using durable PostgreSQL jobs, with no browser or provider access needed. Compose consumes `deploy/alerts.json`; alert records retain evidence and have separate read/acknowledgment state. See [alert behavior, deployment and limitations](docs/alerts.md).

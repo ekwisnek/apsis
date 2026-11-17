@@ -156,3 +156,5 @@ Sources: [GitHub PostgreSQL services](https://docs.github.com/en/actions/tutoria
 [Playwright web server lifecycle](https://playwright.dev/docs/test-webserver).
 
 Saved-location coverage includes private library lifecycle, owner isolation, geometry validation, stale edits, analysis reuse without changing captured evidence, and session changes during delayed requests. See [saved locations](saved-locations.md).
+
+Monitoring tests cover PostgreSQL baseline/transition processing, duplicate suppression, concurrent workers, report-update semantics, retained evidence, private watchlist/rule APIs, read/acknowledgment, and offline browser workflows. Browser monitoring fixtures invoke `alerts-run-once` only against the disposable test database; automatic workers remain disabled in the test server.

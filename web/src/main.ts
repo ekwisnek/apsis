@@ -1,3 +1,4 @@
+import {setupMonitoring} from './monitoring';
 import {setupSavedLocations} from './saved-locations';
 import {CesiumWidget,SkyAtmosphere,Color,Cartesian3,PointPrimitiveCollection,ScreenSpaceEventHandler,ScreenSpaceEventType,EllipsoidTerrainProvider,JulianDate} from '@cesium/engine';
 import type {PointPrimitive,Cartesian2} from '@cesium/engine';
@@ -202,6 +203,7 @@ async function start(){
  investigations.register('passes',analysis.passAdapter);investigations.register('changes',analysis.digestAdapter);
  ssa=setupSSA(viewer,{catalog:()=>catalog,filtered:filteredCatalog,scope:exploreScope,selected:selectedRecord,time:()=>simulationTime,show:(id,time,record)=>showOnGlobe(id,time,undefined,record),navigate:(view,tool)=>workspace.navigate(view,tool),register:(tool,adapter)=>investigations.register(tool,adapter)});
  setupSavedLocations();
+ setupMonitoring(async(id,kind,analyze)=>{const index=catalog.findIndex(record=>record.id===id);if(index<0)throw new Error('This object is not in the Explore catalog. Its captured alert evidence remains available.');if(analyze){await select(index);ssa!.openPrimary(kind==='conjunction'?'conjunctions':kind==='low-perigee'?'decay':'anomalies',catalog[index])}else await showOnGlobe(id)},()=>selectedRecord()?.id);
 
  workspace.navigate(workspace.view,workspace.tool);
  const handler=new ScreenSpaceEventHandler(viewer.scene.canvas);

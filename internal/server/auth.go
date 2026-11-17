@@ -343,7 +343,7 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 		}
 		login := r.URL.Path == "/api/auth/login"
 		admin := strings.HasPrefix(r.URL.Path, "/api/admin/") || (mutates && r.URL.Path == "/api/reviews")
-		private := r.URL.Path == "/api/locations" || strings.HasPrefix(r.URL.Path, "/api/locations/") || admin || r.URL.Path == "/api/investigations" || strings.HasPrefix(r.URL.Path, "/api/investigations/") || r.URL.Path == "/api/profile" || r.URL.Path == "/api/auth/logout" || r.URL.Path == "/api/auth/password"
+		private := r.URL.Path == "/api/watchlists" || strings.HasPrefix(r.URL.Path, "/api/watchlists/") || r.URL.Path == "/api/alert-rules" || strings.HasPrefix(r.URL.Path, "/api/alert-rules/") || r.URL.Path == "/api/alerts" || strings.HasPrefix(r.URL.Path, "/api/alerts/") || r.URL.Path == "/api/locations" || strings.HasPrefix(r.URL.Path, "/api/locations/") || admin || r.URL.Path == "/api/investigations" || strings.HasPrefix(r.URL.Path, "/api/investigations/") || r.URL.Path == "/api/profile" || r.URL.Path == "/api/auth/logout" || r.URL.Path == "/api/auth/password"
 		if private && i == nil {
 			http.Error(w, "sign in required", 401)
 			return

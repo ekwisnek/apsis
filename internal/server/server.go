@@ -30,6 +30,7 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 	registerAuth(mux, db, settings.SecureCookies)
 	registerInvestigationRoutes(mux, db, settings)
 	registerLocationRoutes(mux, db)
+	registerAlertRoutes(mux, db)
 	mux.HandleFunc("GET /api/filter-labels", func(w http.ResponseWriter, r *http.Request) {
 		names, err := catalog.Dictionary(r.Context(), db)
 		if err != nil {
