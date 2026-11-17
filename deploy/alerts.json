@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "poll_interval": "30s",
+  "evaluation_interval": "5m",
+  "job_timeout": "30s",
+  "retry_max": "1h",
+  "browser_poll_seconds": 30,
+  "retention_days": 90,
+  "max_events_per_account": 2000,
+  "source_batch": 10
+}

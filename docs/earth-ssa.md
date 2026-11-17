@@ -85,7 +85,7 @@ Launch families share the YYYY-NNN portion of recorded designators. Payload, roc
 
 Related-object discovery separates shared recorded launch identifiers from inferred orbital similarity. Similarity uses orbital angular-momentum direction and mean-altitude difference under configurable thresholds; it is not proof of shared origin, ownership or mission.
 
-Sources & briefing compares confirmed source facts while retaining unresolved/rejected associations. Conflicts are preserved rather than resolved by majority vote. Its briefing is deterministic, not an LLM response. A real LLM integration, authenticated Space-Track access, watchlists/alerts, and accounts remain separate work.
+Sources & briefing compares confirmed source facts while retaining unresolved/rejected associations. Conflicts are preserved rather than resolved by majority vote. Its briefing is deterministic, not an LLM response. A real LLM integration and authenticated Space-Track access remain deferred. [Private watchlists and in-app alerts](alerts.md) monitor retained public data; local accounts scope saved work to its owner.
 
 ## Space-Track next
 

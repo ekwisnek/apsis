@@ -190,3 +190,62 @@ CREATE TABLE IF NOT EXISTS saved_locations (
  updated_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(owner_id,id)
 );
+
+CREATE TABLE IF NOT EXISTS watchlists (
+ owner_id bigint NOT NULL REFERENCES app_users(id), id text NOT NULL, name text NOT NULL,
+ notes text NOT NULL DEFAULT '', object_ids bigint[] NOT NULL CHECK(cardinality(object_ids) BETWEEN 1 AND 200),
+ revision text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,id)
+);
+CREATE TABLE IF NOT EXISTS alert_rules (
+ owner_id bigint NOT NULL, id text NOT NULL, watchlist_id text NOT NULL,
+ name text NOT NULL, kind text NOT NULL CHECK(kind IN ('conjunction','orbital-change','low-perigee')),
+ enabled boolean NOT NULL, settings jsonb NOT NULL, revision text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,id), FOREIGN KEY(owner_id,watchlist_id) REFERENCES watchlists(owner_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS alert_jobs (
+ owner_id bigint NOT NULL, rule_id text NOT NULL, initialized boolean NOT NULL DEFAULT false,
+ cursor bigint NOT NULL DEFAULT 0, next_run timestamptz NOT NULL DEFAULT now(),
+ failures integer NOT NULL DEFAULT 0, last_started timestamptz, last_finished timestamptz,
+ last_error text NOT NULL DEFAULT '', summary jsonb NOT NULL DEFAULT '{}'::jsonb,
+ PRIMARY KEY(owner_id,rule_id), FOREIGN KEY(owner_id,rule_id) REFERENCES alert_rules(owner_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS alert_conditions (
+ owner_id bigint NOT NULL, rule_id text NOT NULL, key text NOT NULL, state jsonb NOT NULL,
+ PRIMARY KEY(owner_id,rule_id,key), FOREIGN KEY(owner_id,rule_id) REFERENCES alert_rules(owner_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS alert_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, owner_id bigint NOT NULL, rule_id text NOT NULL,
+ event_key text NOT NULL, kind text NOT NULL, title text NOT NULL, object_ids bigint[] NOT NULL,
+ event_at timestamptz NOT NULL, evidence jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ read_at timestamptz, acknowledged_at timestamptz,
+ FOREIGN KEY(owner_id,rule_id) REFERENCES alert_rules(owner_id,id) ON DELETE CASCADE,
+ UNIQUE(owner_id,rule_id,event_key)
+);
+CREATE INDEX IF NOT EXISTS alert_inbox ON alert_events(owner_id,id DESC);
+-- Importers serialize on advisory lock 72819302. Notifications therefore share
+-- their commit ordering; a cursor never skips an uncommitted earlier import.
+CREATE TABLE IF NOT EXISTS alert_source_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, family text NOT NULL, import_id bigint NOT NULL,
+ source text NOT NULL, sha256 text NOT NULL, imported_at timestamptz NOT NULL,
+ UNIQUE(family,import_id)
+);
+CREATE INDEX IF NOT EXISTS alert_source_family ON alert_source_events(family,id);
+CREATE OR REPLACE FUNCTION enqueue_alert_source() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_TABLE_NAME='imports' THEN
+  INSERT INTO alert_source_events(family,import_id,source,sha256,imported_at) VALUES('omm',NEW.id,NEW.source,NEW.sha256,NEW.imported_at) ON CONFLICT DO NOTHING;
+ ELSIF NEW.kind='socrates' THEN
+  INSERT INTO alert_source_events(family,import_id,source,sha256,imported_at) VALUES('socrates',NEW.id,NEW.source,NEW.sha256,NEW.imported_at) ON CONFLICT DO NOTHING;
+ END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS alerts_omm_import ON imports;
+CREATE TRIGGER alerts_omm_import AFTER UPDATE OF record_count ON imports FOR EACH ROW WHEN (OLD.record_count=0 AND NEW.record_count>0) EXECUTE FUNCTION enqueue_alert_source();
+DROP TRIGGER IF EXISTS alerts_report_import ON enrichment_imports;
+CREATE TRIGGER alerts_report_import AFTER UPDATE OF record_count ON enrichment_imports FOR EACH ROW WHEN (OLD.record_count=0 AND NEW.record_count>0) EXECUTE FUNCTION enqueue_alert_source();
+CREATE TABLE IF NOT EXISTS alert_processor_state (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), enabled boolean NOT NULL,
+ browser_poll_seconds integer NOT NULL, worker_poll_seconds integer NOT NULL, last_poll timestamptz, last_error text NOT NULL DEFAULT ''
+);

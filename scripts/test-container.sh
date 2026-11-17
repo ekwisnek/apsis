@@ -23,7 +23,9 @@ docker run -d --name "$database" --network "$network" \
   -e POSTGRES_USER=apsis_test -e POSTGRES_PASSWORD=apsis_test -e POSTGRES_DB=apsis_test \
   postgres:17-alpine >/dev/null
 for attempt in $(seq 1 30); do
-  if docker exec "$database" pg_isready -U apsis_test -d apsis_test >/dev/null; then break; fi
+  # The entrypoint starts a temporary socket-only server during initialization.
+  # Wait for the final TCP listener used by the application container.
+  if docker exec "$database" pg_isready -h 127.0.0.1 -U apsis_test -d apsis_test >/dev/null; then break; fi
   if [ "$attempt" = 30 ]; then exit 1; fi
   sleep 1
 done
