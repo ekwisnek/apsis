@@ -45,8 +45,9 @@ The tab follows theme settings, supports mobile layouts and keyboard tab
 navigation, and preserves its editor state when users switch views. Session or
 account changes clear private editor/library content and pending capture choices.
 
-This change organizes investigation review and capture; it does not add numerical
-cross-run comparisons, new analysis types, reusable places/regions, or alerts.
+Signed-in users can also [compare frozen captured runs](run-comparisons.md),
+manage [reusable places and regions](saved-locations.md), and configure
+[watchlists and in-app alerts](alerts.md) in Investigations.
 
 ## Access and lifecycle
 

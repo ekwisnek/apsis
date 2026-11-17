@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
     "test": "npm run test:unit",
-    "test:unit": "node --test --test-concurrency=1 scripts/analysis-calculations.cjs scripts/orbits-calculations.cjs scripts/ssa-calculations.cjs scripts/investigation-validation.cjs",
+    "test:unit": "node --test --test-concurrency=1 scripts/analysis-calculations.cjs scripts/orbits-calculations.cjs scripts/ssa-calculations.cjs scripts/investigation-validation.cjs scripts/comparison-calculations.cjs",
     "test:e2e": "playwright test",
     "test:e2e:report": "playwright show-report"
   },

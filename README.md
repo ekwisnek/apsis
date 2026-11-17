@@ -373,3 +373,7 @@ Signed-in analysts can manage a private library in **Investigations → Saved pl
 ## Watchlists and in-app alerts
 
 Signed-in users can configure private watchlists and rules under **Investigations → Watchlists & alerts**. The Go backend evaluates retained public SOCRATES reports, low mean perigee and same-source mean-element changes using durable PostgreSQL jobs, with no browser or provider access needed. Compose consumes `deploy/alerts.json`; alert records retain evidence and have separate read/acknowledgment state. See [alert behavior, deployment and limitations](docs/alerts.md).
+
+## Cross-run investigation comparisons
+
+**Investigations → Compare captured runs** compares inputs, source evidence, recorded metrics and exact result rows across open investigations. Compatible numeric metrics show descriptive B − A deltas; mismatched contexts keep their captured values without deltas. Comparisons use frozen evidence in a cancellable browser worker, with no source queries or saved-document changes. See [comparison methods and limits](docs/run-comparisons.md).

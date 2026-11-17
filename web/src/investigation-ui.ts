@@ -1,3 +1,4 @@
+import {setupRunComparison} from './investigation-comparison';
 import {setupInvestigationLibrary,focusInvestigationEditor} from './investigation-library';
 import {currentAccount} from './accounts';
 import {ANALYSIS_TOOLS} from './analysis-tools';
@@ -18,23 +19,24 @@ function scope(snapshot:AnalysisSnapshot){
 
 
 export function setupInvestigations(tool:()=>AnalysisTool,navigate:(tool:AnalysisTool)=>void,review:()=>void){
- el('investigation-controls').innerHTML=`<div class="investigation-fields"><div><label for="investigation-select">Open drafts</label><select id="investigation-select"></select></div><div><label for="investigation-title">Investigation title</label><input id="investigation-title" maxlength="200" required value="Untitled investigation"></div><div class="investigation-notes"><label for="investigation-notes">Notes</label><textarea id="investigation-notes" maxlength="20000" rows="4" placeholder="Question, assumptions, and findings"></textarea></div></div><div id="investigation-storage-host"></div><div class="investigation-actions"><button id="investigation-new" class="subtle-button" type="button">New investigation</button><button id="investigation-capture" class="subtle-button" type="button">Capture current analysis</button><button id="investigation-export" class="subtle-button" type="button">Export JSON</button><button id="investigation-import" class="subtle-button" type="button">Import JSON</button><input id="investigation-file" class="sr-only" type="file" accept="application/json,.json" aria-label="Import investigation JSON"></div><p id="investigation-status" role="status" class="hint"></p><h2>Captured runs</h2><p id="investigation-run-count" class="hint"></p><div class="investigation-run-picker"><label for="investigation-run">Captured run</label><select id="investigation-run"></select></div><div class="investigation-run-scroll"><table id="investigation-run-table" class="analysis-table"><caption>Choose a run to inspect its evidence.</caption><thead><tr><th scope="col">Analysis</th><th scope="col">Mode</th><th scope="col">Completed · UTC</th><th scope="col">Action</th></tr></thead><tbody id="investigation-runs"></tbody></table></div><dl id="investigation-run-summary" class="investigation-run-summary"></dl><div class="investigation-actions"><button id="investigation-open" class="subtle-button" type="button">Open in Analysis</button><button id="investigation-reproduce" class="subtle-button" type="button">Reproduce run</button><button id="investigation-latest" class="subtle-button" type="button">Rerun with latest</button></div><details><summary>Source references & timestamps</summary><pre id="investigation-evidence"></pre></details><p class="hint">Reproduce uses captured evidence. Rerun with latest reads currently retained catalog/history/source data and adds a run. Changes remain local until saved. Exports contain at most 10 runs and 64 MiB.</p>`;
+ el('investigation-controls').innerHTML=`<div class="investigation-fields"><div><label for="investigation-select">Open drafts</label><select id="investigation-select"></select></div><div><label for="investigation-title">Investigation title</label><input id="investigation-title" maxlength="200" required value="Untitled investigation"></div><div class="investigation-notes"><label for="investigation-notes">Notes</label><textarea id="investigation-notes" maxlength="20000" rows="4" placeholder="Question, assumptions, and findings"></textarea></div></div><div id="investigation-storage-host"></div><div class="investigation-actions"><button id="investigation-new" class="subtle-button" type="button">New investigation</button><button id="investigation-capture" class="subtle-button" type="button">Capture current analysis</button><button id="investigation-export" class="subtle-button" type="button">Export JSON</button><button id="investigation-import" class="subtle-button" type="button">Import JSON</button><input id="investigation-file" class="sr-only" type="file" accept="application/json,.json" aria-label="Import investigation JSON"></div><p id="investigation-status" role="status" class="hint"></p><h2>Captured runs</h2><p id="investigation-run-count" class="hint"></p><div class="investigation-run-picker"><label for="investigation-run">Captured run</label><select id="investigation-run"></select></div><div class="investigation-run-scroll"><table id="investigation-run-table" class="analysis-table"><caption>Choose a run to inspect its evidence.</caption><thead><tr><th scope="col">Analysis</th><th scope="col">Mode</th><th scope="col">Completed · UTC</th><th scope="col">Action</th></tr></thead><tbody id="investigation-runs"></tbody></table></div><dl id="investigation-run-summary" class="investigation-run-summary"></dl><div class="investigation-actions"><button id="investigation-compare" class="subtle-button" type="button" hidden>Compare runs</button><button id="investigation-open" class="subtle-button" type="button">Open in Analysis</button><button id="investigation-reproduce" class="subtle-button" type="button">Reproduce run</button><button id="investigation-latest" class="subtle-button" type="button">Rerun with latest</button></div><details><summary>Source references & timestamps</summary><pre id="investigation-evidence"></pre></details><p class="hint">Reproduce uses captured evidence. Rerun with latest reads currently retained catalog/history/source data and adds a run. Changes remain local until saved. Exports contain at most 10 runs and 64 MiB.</p>`;
  const adapters=new Map<AnalysisTool,InvestigationAdapter>(),documents:Investigation[]=[freshInvestigation()];
  let document=documents[0],selectedRun:string|undefined,library:ReturnType<typeof setupInvestigationLibrary>|undefined,working=false;
  let capture: {snapshot:AnalysisSnapshot;ticket:number}|undefined;
+ let comparison:ReturnType<typeof setupRunComparison>|undefined;
  const currentRun=()=>document.runs.find(run=>run.id===selectedRun);
  function status(text:string){el('investigation-status').textContent=text;el('analysis-investigation-status').textContent=text}
  function metadata(){
   const title=el<HTMLInputElement>('investigation-title').value.trim(),notes=el<HTMLTextAreaElement>('investigation-notes').value;
   if(title!==document.title||notes!==document.notes){document.title=title;document.notes=notes;document.updated_at=new Date().toISOString();library?.changed()}
-  const option=el<HTMLSelectElement>('investigation-select').selectedOptions[0];if(option)option.text=document.title||'Untitled investigation';
+  const option=el<HTMLSelectElement>('investigation-select').selectedOptions[0];if(option)option.text=document.title||'Untitled investigation';comparison?.update();
  }
  function references(snapshot:AnalysisSnapshot){
   const refs=snapshot.tool==='history'?snapshot.evidence.history.map(h=>({source:h.source,sha256:h.sha256})):snapshot.tool==='passes'?snapshot.evidence.records.flatMap(r=>r.sources||[]):snapshot.tool==='changes'?snapshot.output.snapshots:[...snapshot.evidence.records.flatMap(r=>r.sources||[]),...snapshot.evidence.history.map(h=>({source:h.source,sha256:h.sha256})),...snapshot.evidence.imports.map(i=>({source:i.filename,sha256:i.sha256})),...snapshot.evidence.enrichment.map(o=>({source:o.source,sha256:o.sha256}))];
   return [...new Map(refs.map(ref=>[ref.source+'\0'+ref.sha256,{source:ref.source,sha256:ref.sha256}])).values()];
  }
  function paint(){
-  library?.paint();
+  library?.paint();comparison?.update();
   el<HTMLSelectElement>('investigation-select').replaceChildren(...documents.map(d=>new Option((d.title||'Untitled investigation')+(library?.isDirty(d)&&d.runs.length?' · draft':''),d.id)));
   el<HTMLSelectElement>('investigation-select').value=document.id;el<HTMLInputElement>('investigation-title').value=document.title;el<HTMLTextAreaElement>('investigation-notes').value=document.notes;
   if(!document.runs.some(run=>run.id===selectedRun))selectedRun=document.runs.at(-1)?.id;
@@ -57,7 +59,7 @@ export function setupInvestigations(tool:()=>AnalysisTool,navigate:(tool:Analysi
  }
  function adapter(name:AnalysisTool){const value=adapters.get(name);if(!value)throw new Error('The catalog is still loading. Try again when it is ready.');return value}
  async function busy(action:()=>Promise<void>){
-  if(working)return;working=true;
+  if(working)return;working=true;comparison?.update();
   const controls=window.document.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('#investigation-controls button,#investigation-controls select,#investigations-library-host button,#analysis-capture-form button,#analysis-capture-form select,#analysis-add-investigation');controls.forEach(control=>control.disabled=true);
   try{await action()}catch(error){status(error instanceof Error?error.message:'Investigation operation failed.')}finally{working=false;controls.forEach(control=>control.disabled=false);paint()}
  }
@@ -79,7 +81,7 @@ export function setupInvestigations(tool:()=>AnalysisTool,navigate:(tool:Analysi
   el('investigations-content').hidden=!signedIn;el('investigations-guard').hidden=signedIn;
   el('investigations-guard-message').textContent=currentAccount()?.must_change_password?'Change your temporary password in Profile to access saved investigations.':'Sign in to browse your saved work. Public analysis and portable JSON remain available.';
   el('analysis-review-investigation').hidden=!signedIn;el('analysis-add-investigation').textContent=signedIn?'Add to investigation':'Capture for export';
-  capture=undefined;el('analysis-capture-form').hidden=true;el<HTMLSelectElement>('analysis-capture-target').replaceChildren();el<HTMLInputElement>('analysis-capture-title').value='Untitled investigation';
+  comparison?.update();capture=undefined;el('analysis-capture-form').hidden=true;el<HTMLSelectElement>('analysis-capture-target').replaceChildren();el<HTMLInputElement>('analysis-capture-title').value='Untitled investigation';
  }
  for(const id of ['investigation-title','investigation-notes'])el(id).addEventListener('input',metadata);
  el('investigation-new').onclick=()=>{metadata();document=freshInvestigation();documents.push(document);selectedRun=undefined;library?.changed();paint();status('New draft. Add a completed analysis run to begin saving.')};
@@ -94,6 +96,7 @@ export function setupInvestigations(tool:()=>AnalysisTool,navigate:(tool:Analysi
  library=setupInvestigationLibrary({current:()=>document,status,busy,pending:()=>working,open:choose,
   remove(privateDocuments){for(let i=documents.length-1;i>=0;i--)if(privateDocuments.has(documents[i]))documents.splice(i,1);if(!documents.includes(document)){if(!documents.length)documents.push(freshInvestigation());document=documents[0];selectedRun=undefined}paint()}
  });
+ comparison=setupRunComparison({documents:()=>documents,current:()=>document,allowed:()=>library!.allowed(),pending:()=>working,ticket:()=>library!.ticket(),open:run=>void busy(async()=>{navigate(run.snapshot.tool);await adapter(run.snapshot.tool).open(structuredClone(run.snapshot));status('Reviewing comparison run in Analysis. Captured evidence is unchanged.')})});
  el('analysis-review-investigation').onclick=()=>{review();requestAnimationFrame(focusInvestigationEditor)};
  el('analysis-add-investigation').onclick=()=>void busy(async()=>{
   const captureTicket=library!.ticket(),snapshot=await adapter(tool()).capture();if(captureTicket!==library!.ticket())return;validateSnapshot(snapshot);

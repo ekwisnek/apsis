@@ -1,0 +1,16 @@
+#investigation-comparison { margin-top:24px; scroll-margin-top:110px; }
+.comparison-pickers { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; margin:20px 0; }
+.comparison-pickers > section { min-width:0; }
+.comparison-pickers .hint { white-space:pre-wrap; overflow-wrap:anywhere; }
+.comparison-scroll { max-width:100%; overflow:auto; }
+.comparison-scroll table { min-width:620px; }
+.comparison-scroll td { white-space:pre-wrap; overflow-wrap:anywhere; max-width:360px; vertical-align:top; }
+.comparison-section { margin:14px 0; }
+.comparison-section .comparison-scroll { max-height:480px; }
+.comparison-check { display:flex; align-items:center; gap:10px; margin:24px 0; }
+.comparison-check input { width:auto; margin:0; }
+#comparison-notes { color:var(--muted); line-height:1.7; padding-left:24px; }
+#investigation-comparison button:disabled { opacity:.55; cursor:default; }
+#comparison-compatibility[data-comparable=false] { border-left:3px solid var(--accent); padding-left:12px; }
+@media(max-width:1000px){#investigation-comparison{scroll-margin-top:200px}}
+@media(max-width:750px){.comparison-pickers{grid-template-columns:minmax(0,1fr)}}
