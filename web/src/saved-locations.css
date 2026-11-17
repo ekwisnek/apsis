@@ -1,0 +1,12 @@
+.saved-locations { margin: 24px 0; }
+.saved-locations > summary { font-size: 1.05rem; font-weight: 600; }
+.location-library-layout { display: grid; grid-template-columns: minmax(240px,1fr) minmax(280px,1fr); gap: 28px; margin-top: 20px; }
+.location-library-layout > section { min-width: 0; }
+.location-list-scroll { overflow: auto; max-height: 450px; margin: 16px 0; }
+.location-list-scroll td { overflow-wrap: anywhere; }
+.location-list-scroll tr.active { background: var(--chip); }
+.location-tool-library { margin: 12px 0 20px; }
+.location-tool-library > summary { font-weight: 600; }
+.location-tool-library a { display: block; margin-top: 14px; }
+.saved-locations button:disabled,.location-tool-library button:disabled { opacity: .55; cursor: default; }
+@media(max-width:750px){ .location-library-layout { grid-template-columns: minmax(0,1fr); } }

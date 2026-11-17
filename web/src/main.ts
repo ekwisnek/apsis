@@ -1,3 +1,4 @@
+import {setupSavedLocations} from './saved-locations';
 import {CesiumWidget,SkyAtmosphere,Color,Cartesian3,PointPrimitiveCollection,ScreenSpaceEventHandler,ScreenSpaceEventType,EllipsoidTerrainProvider,JulianDate} from '@cesium/engine';
 import type {PointPrimitive,Cartesian2} from '@cesium/engine';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
@@ -200,6 +201,7 @@ async function start(){
  analysis=setupAnalysis(viewer,filteredCatalog,(id,time,captured)=>showOnGlobe(id,time,undefined,captured),()=>simulationTime,settings.stale_hours,{explore:()=>workspace.navigate('explore'),passes:()=>workspace.navigate('analysis','passes'),selected:selectedRecord,scope:exploreScope});
  investigations.register('passes',analysis.passAdapter);investigations.register('changes',analysis.digestAdapter);
  ssa=setupSSA(viewer,{catalog:()=>catalog,filtered:filteredCatalog,scope:exploreScope,selected:selectedRecord,time:()=>simulationTime,show:(id,time,record)=>showOnGlobe(id,time,undefined,record),navigate:(view,tool)=>workspace.navigate(view,tool),register:(tool,adapter)=>investigations.register(tool,adapter)});
+ setupSavedLocations();
 
  workspace.navigate(workspace.view,workspace.tool);
  const handler=new ScreenSpaceEventHandler(viewer.scene.canvas);

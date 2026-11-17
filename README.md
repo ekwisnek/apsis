@@ -365,3 +365,7 @@ docker compose exec app apsis import --kind supgp --file /data/supplemental.json
 ```
 
 References: [CelesTrak SupGP](https://celestrak.org/NORAD/elements/supplemental/), [documented queries](https://celestrak.org/NORAD/documentation/sup-gp-queries.php), [usage policy](https://celestrak.org/usage-policy.php). The comparison measures source disagreement; evaluating actual accuracy requires suitable independent reference data.
+
+## Reusable places and regions
+
+Signed-in analysts can manage a private library in **Investigations → Saved places & regions** and reuse it in passes, observation planning and regional access. Loading copies coordinates into the current tool; saved investigation evidence remains frozen. See [saved locations](docs/saved-locations.md) for geometry limits, ownership, revision checks and API details.
