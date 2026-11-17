@@ -40,7 +40,7 @@ for(const tool of SSA_TOOLS){const section=document.createElement('section');sec
 const workspace=setupWorkspace(view=>{if(!viewer)return;viewer.useDefaultRenderLoop=view==='explore';if(view==='explore')requestAnimationFrame(()=>viewer.resize())});
 const selectedRecord=()=>selected===null?null:catalog[selected];
 const historyWorkspace=setupHistoryWorkspace(()=>catalog,selectedRecord,(id,element,captured)=>showOnGlobe(id,undefined,element,captured));
-const investigations=setupInvestigations(()=>workspace.tool,tool=>workspace.navigate('analysis',tool));
+const investigations=setupInvestigations(()=>workspace.tool,tool=>workspace.navigate('analysis',tool),()=>workspace.navigate('investigations'));
 investigations.register('history',historyWorkspace.adapter);
 document.addEventListener('apsis:view',event=>{const {view,tool}=(event as CustomEvent).detail;if(view==='analysis'&&tool==='history')historyWorkspace.ensureSelection()});
 function filteredCatalog(){const query=el<HTMLInputElement>('search').value.toLowerCase().trim();return catalog.filter((r,i)=>shown[i]&&(!query||r.omm.OBJECT_NAME.toLowerCase().includes(query)||String(r.id).includes(query)))}

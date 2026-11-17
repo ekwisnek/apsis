@@ -4,7 +4,7 @@ An orbital-object explorer with one Go application, embedded Vite/TypeScript bro
 
 The selected [Reference identity](docs/branding.md) supplies the SVG logo, local IBM Plex Sans headings, and shared light/dark colors across the Workbench workspace and information pages.
 
-Signed-in analysts can [save private investigations](docs/saved-investigations.md), reopen captured work, and update or delete it with revision protection. Portable JSON import/export remains available.
+Signed-in analysts use the [Investigations tab](docs/saved-investigations.md) to browse private saved work, review captured runs, and edit notes with revision protection. Analysis provides an Add to investigation action for saving ad-hoc results without leaving the calculation. Portable JSON import/export remains available.
 
 ## Tests and CI
 
