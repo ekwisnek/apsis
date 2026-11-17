@@ -178,3 +178,15 @@ CREATE TABLE IF NOT EXISTS saved_investigations (
  PRIMARY KEY(owner_id,id)
 );
 CREATE INDEX IF NOT EXISTS saved_investigations_owner_updated ON saved_investigations(owner_id,updated_at DESC,id);
+
+-- Account-owned reusable observing sites and single exterior-ring Earth regions.
+CREATE TABLE IF NOT EXISTS saved_locations (
+ owner_id bigint NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+ id text NOT NULL,
+ name text NOT NULL,
+ revision text NOT NULL,
+ document jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,id)
+);

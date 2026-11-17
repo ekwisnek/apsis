@@ -154,3 +154,5 @@ Git; test PostgreSQL data disappears when its container is removed.
 Sources: [GitHub PostgreSQL services](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers),
 [Playwright CI](https://playwright.dev/docs/ci),
 [Playwright web server lifecycle](https://playwright.dev/docs/test-webserver).
+
+Saved-location coverage includes private library lifecycle, owner isolation, geometry validation, stale edits, analysis reuse without changing captured evidence, and session changes during delayed requests. See [saved locations](saved-locations.md).
