@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-dist
+          path: internal/server/dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  backend:
+    name: Go and PostgreSQL
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: apsis_test
+          POSTGRES_PASSWORD: apsis_test
+          POSTGRES_DB: apsis_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U apsis_test -d apsis_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APSIS_TEST_DATABASE_URL: postgres://apsis_test:apsis_test@127.0.0.1:5432/apsis_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: browser-dist
+          path: internal/server/dist/
+      - name: Vet
+        run: go vet ./...
+      - name: Race tests, integrations and coverage
+        run: bash scripts/test-backend.sh
+      - name: Build embedded application
+        run: CGO_ENABLED=0 go build -trimpath -o bin/apsis-test ./cmd/apsis
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-application
+          path: bin/apsis-test
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: go-test-results
+          path: test-results/
+          retention-days: 7
+
+  e2e:
+    name: Chromium integration
+    needs: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: apsis_test
+          POSTGRES_PASSWORD: apsis_test
+          POSTGRES_DB: apsis_e2e_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U apsis_test -d apsis_e2e_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      APSIS_TEST_DATABASE_URL: postgres://apsis_test:apsis_test@127.0.0.1:5432/apsis_e2e_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: test-application
+          path: bin/
+      - run: chmod +x bin/apsis-test
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Seed offline fixture and run browser tests
+        run: npm run test:e2e
+        working-directory: web
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-test-results
+          path: |
+            web/playwright-report/
+            web/test-results/
+            test-results/e2e-server.log
+          retention-days: 7
+
+  container:
+    name: Docker packaging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build deployment image
+        run: docker build --tag apsis:ci .
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify deployment on an isolated network
+        run: bash scripts/test-container.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: container-test-results
+          path: test-results/container-*
+          retention-days: 7
+
+  required:
+    name: CI ready
+    if: ${{ always() }}
+    needs: [web, backend, e2e, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = json.loads(os.environ['RESULTS'])
+          failed = {name: value['result'] for name, value in results.items() if value['result'] != 'success'}
+          if failed:
+              print(f'CI checks did not all pass: {failed}')
+              sys.exit(1)
+          print('All CI checks passed.')
+          PY

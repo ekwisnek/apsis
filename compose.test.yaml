@@ -1,0 +1,17 @@
+# Disposable test database only. Never combine with the deployment Compose files.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: apsis_test
+      POSTGRES_PASSWORD: apsis_test
+      POSTGRES_DB: apsis_test
+    ports:
+      - "127.0.0.1:${APSIS_TEST_DB_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apsis_test -d apsis_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

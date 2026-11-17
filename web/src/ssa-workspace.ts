@@ -14,7 +14,7 @@ import {sameSSAResults} from './ssa-validation';
 import {readSSAImport} from './ssa-import';
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const esc=(v:unknown)=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const field=(id:string,label:string,type='number',value:string|number='',min?:number,max?:number)=>`<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" ${min!==undefined?`min="${min}"`:''} ${max!==undefined?`max="${max}"`:''} ${type==='number'?'step="any"':''} ${type!=='date'?'required':''}>`;
+const field=(id:string,label:string,type='number',value:string|number='',min?:number,max?:number)=>`<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" ${min!==undefined?`min="${min}"`:''} ${max!==undefined?`max="${max}"`:''} ${type==='number'?'step="any"':type==='datetime-local'?'step="1"':''} ${type!=='date'?'required':''}>`;
 const primaryTools=new Set<SSATool>(['supgp','conjunctions','decay','anomalies','weather','related','sources']);
 const historicalTools=new Set<SSATool>(['decay','anomalies','weather']);
 interface State {primary:number;imports:SSAImport[];snapshot:SSASnapshot|null;pinned:SSASnapshot|null;job?:Worker;reject?:((error:Error)=>void);version:number}

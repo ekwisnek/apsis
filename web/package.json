@@ -5,7 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
+    "test": "npm run test:unit",
+    "test:unit": "node --test --test-concurrency=1 scripts/analysis-calculations.cjs scripts/orbits-calculations.cjs scripts/ssa-calculations.cjs scripts/investigation-validation.cjs",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
     "@cesium/engine": "22.3.0",
@@ -14,6 +19,8 @@
     "satellite.js": "6.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/node": "22.19.0",
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vite-plugin-static-copy": "2.3.2"

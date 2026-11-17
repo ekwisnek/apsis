@@ -6,3 +6,7 @@ internal/server/dist/*
 !.env.example
 bin/
 /data/
+
+/test-results/
+/web/test-results/
+/web/playwright-report/

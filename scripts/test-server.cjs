@@ -1,0 +1,46 @@
+// Playwright owns this process. It refuses existing accounts and never pulls.
+const {spawn, spawnSync} = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const root = path.resolve(__dirname, '..');
+require('./test-database.cjs');
+const binary = process.env.APSIS_TEST_BINARY || path.join(root, 'bin/apsis-test');
+const env = {...process.env, DATABASE_URL: process.env.APSIS_TEST_DATABASE_URL, APSIS_AUTH_COOKIE_SECURE: 'false'};
+for (const name of ['APSIS_SCHEDULE_FILE', 'APSIS_RETENTION_FILE', 'APSIS_SNAPSHOT_DIR']) delete env[name];
+const port = Number(process.env.APSIS_TEST_PORT || 18080);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid APSIS_TEST_PORT');
+const fixtureDir = path.join(root, 'test-results', 'fixtures');
+fs.mkdirSync(fixtureDir, {recursive: true});
+// Cesium and Playwright need native animation-frame timing. Give the synthetic
+// elements fresh epochs instead of replacing the browser's global clock.
+const fixtureEpoch = Date.parse('2026-11-13T18:04:46.804800Z');
+const runEpoch = Date.now();
+for (const name of ['omm.ndjson', 'omm-older.ndjson']) {
+  const rows = fs.readFileSync(path.join(root, 'internal/catalog/testdata', name), 'utf8').trim().split('\n').map(line => {
+    const row = JSON.parse(line);
+    const original = Date.parse(row.EPOCH.endsWith('Z') ? row.EPOCH : row.EPOCH + 'Z');
+    row.EPOCH = new Date(runEpoch + original - fixtureEpoch).toISOString();
+    return JSON.stringify(row);
+  });
+  fs.writeFileSync(path.join(fixtureDir, name), rows.join('\n') + '\n');
+}
+function run(args, input) {
+  const result = spawnSync(binary, args, {env, cwd: root, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']});
+  if (result.error || result.status !== 0) throw new Error(`Fixture command failed: ${args[0]}\n${result.error || result.stderr}`);
+}
+// Bootstrap fails on any existing account. This prevents reusing another app's
+// database or a previous E2E run. Recreate the disposable DB before another run.
+run(['account-bootstrap', '--username', 'browser-admin'], 'browser fixture administrator password\n');
+for (const [kind, file, source] of [
+  ['omm', 'omm-older.ndjson', 'ci-gp'],
+  ['omm', 'omm.ndjson', 'ci-gp'],
+  ['satcat', 'satcat.csv', 'ci-satcat'],
+  ['gcat', 'gcat.tsv', 'ci-gcat'],
+]) run(['import', '--kind', kind, '--file', kind === 'omm' ? path.join(fixtureDir, file) : `internal/catalog/testdata/${file}`, '--source', source]);
+const server = spawn(binary, ['serve', '--addr', `127.0.0.1:${port}`], {env, cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
+const log = fs.createWriteStream(path.join(root, 'test-results/e2e-server.log'), {flags: 'w'});
+server.stdout.pipe(log); server.stderr.pipe(log, {end: false});
+server.stdout.pipe(process.stdout); server.stderr.pipe(process.stderr);
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.kill(signal));
+server.on('error', error => {console.error(error);process.exitCode = 1;log.end();});
+server.on('exit', (code, signal) => {log.end();process.exitCode = signal ? 0 : (code ?? 1);});

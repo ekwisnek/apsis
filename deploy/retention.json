@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "interval": "24h",
+  "accepted_days": 30,
+  "rejected_days": 14,
+  "pending_warning_hours": 24,
+  "warn_bytes": 10737418240,
+  "providers": {},
+  "pins": []
+}
