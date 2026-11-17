@@ -18,7 +18,7 @@ language/database major versions.
 | --- | --- |
 | Browser checks | Application/test TypeScript checks, four existing assertion suites under Node's test runner, production Vite build |
 | Go and PostgreSQL | `go vet`, race-enabled Go unit/integration tests, coverage report, embedded Go executable build |
-| Chromium integration | Real embedded executable and seeded PostgreSQL; anonymous access boundaries, login/profile/admin navigation/logout, moving catalog, orbit visibility, private saved investigations and conflicts, history capture/export/reproduction, themes/mobile and public pages |
+| Chromium integration | Real embedded executable and seeded PostgreSQL; anonymous access boundaries, login/profile/admin navigation/logout, moving catalog, orbit visibility, the Investigations tab, private saves/conflicts and ad-hoc capture into saved work, history capture/export/reproduction, themes/mobile and public pages |
 | Docker packaging | Production Dockerfile build; non-root executable, actual PostgreSQL fixture import, embedded HTML, health and catalog responses on an internal Docker network |
 | CI ready | Always evaluates all four preceding job results; fails if any failed, was canceled, or was skipped |
 

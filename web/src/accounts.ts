@@ -46,5 +46,5 @@ export async function setupAccounts(){
  try{await refreshIdentity()}catch{button.title='Account service unavailable; open to retry'}
  if(user?.must_change_password)location.hash='#profile';await route();initial=false;
  // A resumed browser tab must not keep exposing an expired account workspace.
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&['profile','administration'].includes(location.hash.slice(1).split('/')[0]))void route()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&['profile','administration','investigations'].includes(location.hash.slice(1).split('/')[0]))void route()});
 }

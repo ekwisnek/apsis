@@ -4,13 +4,18 @@ An investigation is a named, portable collection of analysis runs. Signed-in use
 
 ## Workflow
 
-1. Open **Analysis** and run History, Passes, or Changes.
-2. Expand **Investigation · capture and export your work**. Set a title and optional notes.
-3. Choose **Capture current analysis**. Incomplete/canceled pass searches and unloaded digests cannot be captured. History captures the loaded data, selected metric, UTC range, and selected epoch.
-4. **Export JSON** downloads a `.apsis.json` file. **Import JSON** validates a file and reopens its last captured view. The selector retains multiple investigations for the current page session.
-5. Choose a captured run and **Reopen captured view**, **Reproduce run**, or **Rerun with latest**. Reproduction and latest reruns add derived runs; they do not overwrite the original.
+1. Open **Analysis** and complete a calculation.
+2. Signed-in users choose **Add to investigation**, select a new or existing
+   destination, and choose **Add and save run**. The analysis remains visible.
+3. Open the **Investigations** tab to browse saved work, edit notes, and review
+   captured runs. **Open in Analysis**, **Reproduce run**, and **Rerun with latest**
+   open the corresponding analysis tool; derived runs retain their original.
+4. Save editor changes with **Save to account**, or use **Export JSON** and
+   **Import JSON** for portable evidence. Imports add a local document rather
+   than overwriting saved work. Anonymous users use the portable-investigation
+   disclosure in Analysis for capture/import/export.
 
-There are up to ten runs per investigation and a maximum formatted export/import size of 64 MiB. If a capture exceeds these limits, export the existing investigation and start another with a smaller object scope. Save to account uploads the captured document to private account storage; JSON import alone remains browser-side and never changes stored catalog records. Reloading the page discards unsaved tab documents. Saved account copies can be reopened from My saved investigations.
+There are up to ten runs per investigation and a maximum formatted export/import size of 64 MiB. If a capture exceeds these limits, export the existing investigation and start another with a smaller object scope. Save to account uploads the captured document to private account storage; JSON import alone remains browser-side and never changes stored catalog records. Reloading the page discards unsaved tab documents. Saved account copies can be reopened from the Investigations workspace.
 
 ## Envelope
 
