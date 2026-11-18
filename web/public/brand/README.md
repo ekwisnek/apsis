@@ -1,6 +1,7 @@
 # Apsis / Reference identity
 
-Selected from `docs/brandbooks/01-reference.html`. The primary and reversed SVG
+The selected Reference identity is documented in
+[the branding guide](../../../docs/branding/README.md). The primary and reversed SVG
 lockups use original symbol geometry and outlined IBM Plex Sans at weight 550,
 with −0.015 em wordmark tracking. All SVGs are standalone; preserve proportions.
 
