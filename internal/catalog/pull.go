@@ -21,8 +21,14 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
-		{"supgp-iss", "supgp", "celestrak-supgp-iss-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=ISS-E&FORMAT=json"},
-		{"supgp-gps", "supgp", "celestrak-supgp-gps-a", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=GPS-A&FORMAT=json"},
+		{"supgp-iss", "supgp", "celestrak-supgp-iss-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=ISS-E&FORMAT=csv"},
+		{"supgp-gps", "supgp", "celestrak-supgp-gps-a", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=GPS-A&FORMAT=csv"},
+		{"supgp-starlink", "supgp", "celestrak-supgp-spacex-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=SpaceX-E&FORMAT=csv"},
+		{"supgp-planet", "supgp", "celestrak-supgp-planet-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=Planet-E&FORMAT=csv"},
+		{"supgp-glonass", "supgp", "celestrak-supgp-glonass-re", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=GLONASS-RE&FORMAT=csv"},
+		{"supgp-css", "supgp", "celestrak-supgp-css-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=CSS-E&FORMAT=csv"},
+		{"supgp-intelsat", "supgp", "celestrak-supgp-intelsat-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=Intelsat-E&FORMAT=csv"},
+		{"supgp-telesat", "supgp", "celestrak-supgp-telesat-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=Telesat-E&FORMAT=csv"},
 		{"launches-upcoming", "ll2", "tsd-launches-upcoming", "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?format=json&mode=normal&limit=100&ordering=net&include_suborbital=false&hide_recent_previous=true"},
 		{"launches-recent", "ll2", "tsd-launches-recent", "https://ll.thespacedevs.com/2.3.0/launches/previous/?format=json&mode=normal&limit=100&ordering=-net&include_suborbital=false"},
 		{"socrates", "socrates", "celestrak-socrates", "https://celestrak.org/SOCRATES/sort-minRange.csv"},
@@ -43,8 +49,13 @@ func Providers() []Provider {
 }
 
 func isGPProvider(name string) bool {
+	for _, p := range Providers() {
+		if p.Name == name && p.Kind == "supgp" {
+			return true
+		}
+	}
 	switch name {
-	case "omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps":
+	case "omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst":
 		return true
 	}
 	return false
@@ -52,6 +63,16 @@ func isGPProvider(name string) bool {
 
 func isCelestrakProvider(name string) bool {
 	return isGPProvider(name) || name == "satcat" || name == "satcat-owners" || name == "satcat-sites" || name == "socrates"
+}
+
+func celestrakProviderNames() []string {
+	names := []string{}
+	for _, p := range Providers() {
+		if isCelestrakProvider(p.Name) {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 type PullResult struct {
@@ -108,7 +129,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			return result, nil
 		}
 		var paused string
-		e = db.QueryRow(ctx, "SELECT provider FROM schedule_state WHERE halted AND provider = ANY($1) ORDER BY provider LIMIT 1", []string{"omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps", "satcat", "satcat-owners", "satcat-sites", "socrates"}).Scan(&paused)
+		e = db.QueryRow(ctx, "SELECT provider FROM schedule_state WHERE halted AND provider = ANY($1) ORDER BY provider LIMIT 1", celestrakProviderNames()).Scan(&paused)
 		if e != nil && e != pgx.ErrNoRows {
 			return result, e
 		}

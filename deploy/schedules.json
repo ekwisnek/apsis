@@ -72,6 +72,30 @@
     {
       "provider": "supgp-gps",
       "interval": "24h"
+    },
+    {
+      "provider": "supgp-starlink",
+      "interval": "2h"
+    },
+    {
+      "provider": "supgp-planet",
+      "interval": "6h"
+    },
+    {
+      "provider": "supgp-glonass",
+      "interval": "24h"
+    },
+    {
+      "provider": "supgp-css",
+      "interval": "2h"
+    },
+    {
+      "provider": "supgp-intelsat",
+      "interval": "6h"
+    },
+    {
+      "provider": "supgp-telesat",
+      "interval": "6h"
     }
   ]
 }
