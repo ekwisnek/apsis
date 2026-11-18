@@ -80,17 +80,23 @@ func celestrakProviderNames() []string {
 }
 
 type PullResult struct {
-	Message          string     `json:"message,omitempty"`
-	RunID            int64      `json:"run_id"`
-	Provider         string     `json:"provider"`
-	Outcome          string     `json:"outcome"`
-	HTTPStatus       int        `json:"http_status"`
-	ImportID         *int64     `json:"import_id"`
-	Records          int        `json:"records"`
-	SnapshotManifest string     `json:"snapshot_manifest,omitempty"`
-	ImportKind       string     `json:"import_kind"`
-	NextEligible     *time.Time `json:"next_eligible,omitempty"`
-	RetryAfter       *time.Time `json:"retry_after,omitempty"`
+	Reason             string     `json:"reason,omitempty"`
+	BlockedBy          string     `json:"blocked_by,omitempty"`
+	Family             string     `json:"family"`
+	DurationMS         int64      `json:"duration_ms"`
+	Halted             bool       `json:"halted"`
+	DiagnosticCaptured bool       `json:"diagnostics_available"`
+	Message            string     `json:"message,omitempty"`
+	RunID              int64      `json:"run_id"`
+	Provider           string     `json:"provider"`
+	Outcome            string     `json:"outcome"`
+	HTTPStatus         int        `json:"http_status"`
+	ImportID           *int64     `json:"import_id"`
+	Records            int        `json:"records"`
+	SnapshotManifest   string     `json:"snapshot_manifest,omitempty"`
+	ImportKind         string     `json:"import_kind"`
+	NextEligible       *time.Time `json:"next_eligible,omitempty"`
+	RetryAfter         *time.Time `json:"retry_after,omitempty"`
 }
 
 const maxSnapshotBytes = 128 << 20
@@ -109,6 +115,17 @@ func PullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	return pullWithSnapshots(ctx, db, provider, client, root, backfill)
 }
 func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider, client *http.Client, root string, backfill bool) (result PullResult, err error) {
+	started := time.Now()
+	result.Family = providerFamily(provider)
+	defer func() {
+		err = safeIngestionError(err)
+		result.DurationMS = time.Since(started).Milliseconds()
+		result.Reason = inferPullReason(result, err)
+		if err != nil && result.Outcome == "" {
+			result.Outcome = "failed"
+		}
+		logPullResult(ctx, provider, result, err)
+	}()
 	result.Provider = provider.Name
 	result.ImportKind = provider.Kind
 	// Keep a transaction-level provider lock across download/import, without
@@ -129,6 +146,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		}
 		if !acquired {
 			next := time.Now().Add(time.Minute)
+			result.Reason = "family_busy"
 			result.Outcome, result.Message, result.NextEligible = "deferred", "Another CelesTrak pull is running", &next
 			return result, nil
 		}
@@ -138,6 +156,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			return result, e
 		}
 		if e == nil {
+			result.Reason, result.BlockedBy, result.Halted = "family_paused", paused, true
 			result.Outcome, result.Message = "deferred", "Orbital pulls paused; investigate and resume "+paused
 			return result, nil
 		}
@@ -148,6 +167,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		}
 		if !acquired {
 			next := time.Now().Add(time.Minute)
+			result.Reason = "family_busy"
 			result.Outcome, result.Message, result.NextEligible = "deferred", "Another SatNOGS pull is running", &next
 			return result, nil
 		}
@@ -157,6 +177,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			return result, e
 		}
 		if e == nil {
+			result.Reason, result.BlockedBy, result.Halted = "family_paused", paused, true
 			result.Outcome, result.Message = "deferred", "SatNOGS pulls paused; investigate and resume "+paused
 			return result, nil
 		}
@@ -167,6 +188,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		}
 		if !acquired {
 			next := time.Now().Add(time.Minute)
+			result.Reason = "family_busy"
 			result.Outcome, result.Message, result.NextEligible = "deferred", "Another launch pull is running", &next
 			return result, nil
 		}
@@ -176,6 +198,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			return result, e
 		}
 		if e == nil {
+			result.Reason, result.BlockedBy, result.Halted = "family_paused", paused, true
 			result.Outcome, result.Message = "deferred", "Launch pulls paused; investigate and resume "+paused
 			return result, nil
 		}
@@ -184,6 +207,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		return result, e
 	}
 	if !acquired {
+		result.Reason = "provider_busy"
 		return result, fmt.Errorf("a %s pull is already running", provider.Name)
 	}
 	existing, e := findSnapshot(root, provider.Name, "")
@@ -191,6 +215,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		return result, e
 	}
 	if backfill && existing != "" {
+		result.Reason = "snapshot_available"
 		result.Outcome = "available"
 		result.SnapshotManifest = existing
 		return result, nil
@@ -199,6 +224,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		var halted bool
 		_ = db.QueryRow(ctx, "SELECT halted FROM schedule_state WHERE provider=$1", provider.Name).Scan(&halted)
 		if halted {
+			result.Reason, result.BlockedBy, result.Halted = "provider_paused", provider.Name, true
 			result.Outcome = "blocked"
 			return result, fmt.Errorf("provider paused after a failure; inspect pull-status and use schedule-resume")
 		}
@@ -214,17 +240,26 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 				next = *retry
 			}
 			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2") && time.Now().Before(next) {
+				result.Reason = "request_floor"
+				if retry != nil && retry.After(previous.Add(floor)) {
+					result.Reason = "retry_after"
+				}
+				result.Message = "Provider request is not eligible before " + next.UTC().Format(time.RFC3339)
 				result.Outcome = "deferred"
 				result.NextEligible = &next
 				return result, nil
 			}
 		}
 	}
-	if e = db.QueryRow(ctx, "INSERT INTO pull_runs(provider,source_url) VALUES($1,$2) RETURNING id", provider.Name, provider.URL).Scan(&result.RunID); e != nil {
+	if e = db.QueryRow(ctx, "INSERT INTO pull_runs(provider,source_url,family) VALUES($1,$2,$3) RETURNING id", provider.Name, diagnosticURL(provider.URL), result.Family).Scan(&result.RunID); e != nil {
 		return result, e
 	}
 	var etag, lastModified, digest string
+	var diagnostics *HTTPDiagnostics
 	defer func() {
+		err = safeIngestionError(err)
+		result.DurationMS = time.Since(started).Milliseconds()
+		result.Reason = inferPullReason(result, err)
 		message := ""
 		if err != nil {
 			if PolicyMinimum(provider.Name) > 0 && result.HTTPStatus != 0 {
@@ -233,7 +268,13 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 					next = *result.RetryAfter
 				}
 				halt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				_, _ = db.Exec(halt, `INSERT INTO schedule_state(provider,interval_seconds,next_run,halted,last_error) VALUES($1,$2,$3,true,$4) ON CONFLICT(provider) DO UPDATE SET halted=true,last_error=$4,next_run=greatest(schedule_state.next_run,$3)`, provider.Name, int64(PolicyMinimum(provider.Name).Seconds()), next, err.Error())
+				_, pauseErr := db.Exec(halt, `INSERT INTO schedule_state(provider,interval_seconds,next_run,halted,last_error,last_outcome,last_reason,blocked_by) VALUES($1,$2,$3,true,$4,'failed',$5,$1) ON CONFLICT(provider) DO UPDATE SET halted=true,last_error=$4,next_run=greatest(schedule_state.next_run,$3),last_outcome='failed',last_reason=$5,blocked_by=$1`, provider.Name, int64(PolicyMinimum(provider.Name).Seconds()), next, err.Error(), result.Reason)
+				if pauseErr == nil {
+					result.Halted = true
+					result.BlockedBy = provider.Name
+				} else {
+					ingestionLogger(ctx).ErrorContext(ctx, "Could not persist provider pause", "event", "ingestion.pause_record_failed", "provider", provider.Name, "run_id", result.RunID, "error", diagnosticText(pauseErr.Error(), 2048))
+				}
 				cancel()
 			}
 			result.Outcome = "failed"
@@ -247,16 +288,27 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		} else {
 			enrichmentID = result.ImportID
 		}
-		_, e := db.Exec(finish, `UPDATE pull_runs SET finished_at=now(),http_status=$2,etag=$3,last_modified=$4,sha256=$5,import_id=$6,outcome=$7,error=$8,omm_import_id=$9,retry_after=$10,snapshot_manifest=$11 WHERE id=$1`, result.RunID, result.HTTPStatus, etag, lastModified, digest, enrichmentID, result.Outcome, message, ommID, result.RetryAfter, result.SnapshotManifest)
-		if e != nil && err == nil {
-			err = fmt.Errorf("record pull outcome: %w", e)
+		diagnosticData := []byte("{}")
+		if err != nil && diagnostics != nil {
+			diagnosticData, _ = json.Marshal(diagnostics)
+			result.DiagnosticCaptured = true
+		}
+		_, e := db.Exec(finish, `UPDATE pull_runs SET finished_at=now(),http_status=$2,etag=$3,last_modified=$4,sha256=$5,import_id=$6,outcome=$7,error=$8,omm_import_id=$9,retry_after=$10,snapshot_manifest=$11,reason=$12,blocked_by=$13,duration_ms=$14,halted=$15,diagnostics=$16 WHERE id=$1`, result.RunID, result.HTTPStatus, etag, lastModified, digest, enrichmentID, result.Outcome, message, ommID, result.RetryAfter, result.SnapshotManifest, result.Reason, result.BlockedBy, result.DurationMS, result.Halted, diagnosticData)
+		if e != nil {
+			result.DiagnosticCaptured = false
+			ingestionLogger(ctx).ErrorContext(ctx, "Could not persist pull outcome", "event", "ingestion.pull_record_failed", "provider", provider.Name, "run_id", result.RunID, "error", diagnosticText(e.Error(), 2048))
+			if err == nil {
+				result.Reason, result.Outcome = "persistence_error", "failed"
+				err = fmt.Errorf("record pull outcome: %w", e)
+			}
 		}
 	}()
 	var previousID int64
-	e = db.QueryRow(ctx, `SELECT etag,last_modified,coalesce(import_id,omm_import_id),sha256 FROM pull_runs WHERE provider=$1 AND source_url=$2 AND outcome IN ('imported','unchanged','revalidated') AND (import_id IS NOT NULL OR omm_import_id IS NOT NULL) ORDER BY id DESC LIMIT 1`, provider.Name, provider.URL).Scan(&etag, &lastModified, &previousID, &digest)
+	e = db.QueryRow(ctx, `SELECT etag,last_modified,coalesce(import_id,omm_import_id),sha256 FROM pull_runs WHERE provider=$1 AND source_url=$2 AND outcome IN ('imported','unchanged','revalidated') AND (import_id IS NOT NULL OR omm_import_id IS NOT NULL) ORDER BY id DESC LIMIT 1`, provider.Name, diagnosticURL(provider.URL)).Scan(&etag, &lastModified, &previousID, &digest)
 	if e != nil && e != pgx.ErrNoRows {
 		return result, e
 	}
+	result.Reason = "request_error"
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, provider.URL, nil)
 	if e != nil {
 		return result, e
@@ -272,11 +324,15 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	if client == nil {
 		client = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	}
+	result.Reason = "transport_error"
 	response, e := client.Do(req)
 	if e != nil {
 		return result, fmt.Errorf("download %s: %w", provider.Name, e)
 	}
 	defer response.Body.Close()
+	headerDiagnostics := responseDiagnostics(response, provider.URL, client, false)
+	diagnostics = &headerDiagnostics
+	result.Reason = "response_error"
 	result.HTTPStatus = response.StatusCode
 	result.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 	if response.StatusCode == http.StatusNotModified {
@@ -293,6 +349,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			}
 		}
 		result.ImportID = &previousID
+		result.Reason = "not_modified"
 		result.Outcome = "unchanged"
 		return result, nil
 	}
@@ -300,9 +357,13 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	lastModified = response.Header.Get("Last-Modified")
 	digest = ""
 	if response.StatusCode != http.StatusOK {
+		result.Reason = "http_error"
+		captured := responseDiagnostics(response, provider.URL, client, true)
+		diagnostics = &captured
 		return result, fmt.Errorf("provider returned HTTP %d; catalog unchanged", response.StatusCode)
 	}
 	if response.ContentLength > maxSnapshotBytes {
+		result.Reason = "response_too_large"
 		return result, fmt.Errorf("snapshot exceeds 128 MiB limit")
 	}
 	dir, e := os.MkdirTemp("", "apsis-pull-")
@@ -330,6 +391,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		return result, closeErr
 	}
 	if size > maxSnapshotBytes {
+		result.Reason = "response_too_large"
 		return result, fmt.Errorf("snapshot exceeds 128 MiB limit")
 	}
 	digest = hex.EncodeToString(hash.Sum(nil))
@@ -339,12 +401,14 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}
 	if root != "" {
 		captured := time.Now().UTC()
-		result.SnapshotManifest, e = SaveSnapshot(root, path, Snapshot{Provider: provider.Name, Kind: provider.Kind, Source: provider.Source, SourceURL: provider.URL, Origin: "http", SHA256: digest, FetchedAt: &captured, ObservedAt: &observedAt, HTTPStatus: response.StatusCode, ContentType: response.Header.Get("Content-Type"), ETag: etag, LastModified: lastModified, RunID: result.RunID})
+		result.Reason = "archive_error"
+		result.SnapshotManifest, e = SaveSnapshot(root, path, Snapshot{Provider: provider.Name, Kind: provider.Kind, Source: provider.Source, SourceURL: diagnosticURL(provider.URL), Origin: "http", SHA256: digest, FetchedAt: &captured, ObservedAt: &observedAt, HTTPStatus: response.StatusCode, ContentType: response.Header.Get("Content-Type"), ETag: etag, LastModified: lastModified, RunID: result.RunID})
 		if e != nil {
 			keepSnapshot = true
 			return result, fmt.Errorf("archive raw response: %w (download retained at %s)", e, path)
 		}
 	}
+	result.Reason = "validation_error"
 	imported, e := ImportSnapshot(ctx, db, path, provider.Kind, provider.Source, observedAt)
 	if e != nil {
 		if result.SnapshotManifest != "" {
@@ -362,15 +426,21 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}
 	result.ImportID = &imported.ID
 	result.Records = imported.Records
+	result.Reason = "imported"
 	result.Outcome = "imported"
 	if imported.Duplicate {
+		result.Reason = "identical_snapshot"
 		result.Outcome = "unchanged"
 	}
 	return result, nil
 }
 
 func PullHistory(ctx context.Context, db *pgxpool.Pool) ([]map[string]any, error) {
-	rows, err := db.Query(ctx, "SELECT id,provider,source_url,started_at,finished_at,http_status,etag,last_modified,sha256,import_id,omm_import_id,retry_after,snapshot_manifest,outcome,error FROM pull_runs ORDER BY id DESC LIMIT 30")
+	return PullHistoryForProvider(ctx, db, "")
+}
+
+func PullHistoryForProvider(ctx context.Context, db *pgxpool.Pool, provider string) ([]map[string]any, error) {
+	rows, err := db.Query(ctx, "SELECT id,provider,source_url,started_at,finished_at,http_status,etag,last_modified,sha256,import_id,omm_import_id,retry_after,snapshot_manifest,outcome,error,family,reason,blocked_by,duration_ms,halted,diagnostics FROM pull_runs WHERE ($1='' OR provider=$1) ORDER BY id DESC LIMIT 30", provider)
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +453,12 @@ func PullHistory(ctx context.Context, db *pgxpool.Pool) ([]map[string]any, error
 		}
 		entry := map[string]any{}
 		for i, field := range rows.FieldDescriptions() {
+			if field.Name == "source_url" {
+				values[i] = diagnosticURL(fmt.Sprint(values[i]))
+			}
+			if field.Name == "error" {
+				values[i] = diagnosticText(fmt.Sprint(values[i]), 2048)
+			}
 			entry[field.Name] = values[i]
 		}
 		result = append(result, entry)

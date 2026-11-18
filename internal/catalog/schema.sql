@@ -261,3 +261,13 @@ CREATE TABLE IF NOT EXISTS satnogs_records (
  UNIQUE(import_id,row_number)
 );
 CREATE INDEX IF NOT EXISTS satnogs_record_object ON satnogs_records ((data->>'norad_cat_id'),import_id);
+
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS family text NOT NULL DEFAULT '';
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT '';
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS blocked_by text NOT NULL DEFAULT '';
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS duration_ms bigint NOT NULL DEFAULT 0;
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS halted boolean;
+ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS diagnostics jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS last_outcome text NOT NULL DEFAULT '';
+ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS last_reason text NOT NULL DEFAULT '';
+ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS blocked_by text NOT NULL DEFAULT '';
