@@ -60,6 +60,8 @@ docker compose exec app apsis snapshots-prune --dry-run
 
 Change deployment JSON, then recreate the application using the deployment command above. Provider failures can pause related feeds; investigate before using `apsis schedule-resume --provider NAME`. Persisted schedules, request floors and database locks protect against duplicate requests across restarts and overlapping replicas.
 
+See [operational diagnostics](docs/operations/README.md) for structured ingestion logs, provider-filtered pull history and bounded HTTP error previews.
+
 Raw responses are archived in Git-ignored `data/raw/`; PostgreSQL retains normalized source observations and orbital history. Back up both the database and any raw captures you need to preserve. Default raw retention is 30 days for accepted captures and 14 days for rejected captures, with protected baselines and daily cleanup. See [retention and cleanup](docs/retention/README.md).
 
 `docker compose down` stops the deployment while retaining the database volume. Avoid `down -v` unless you intend to delete that database.

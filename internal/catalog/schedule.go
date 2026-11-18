@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -134,7 +135,10 @@ func RunDue(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig, now time.Ti
 			}
 			return err
 		}
-		result, pullErr := run(ctx, db, providers[task.Provider], nil)
+		runCtx := context.WithValue(ctx, ingestionTriggerKey{}, "scheduled")
+		result, pullErr := run(runCtx, db, providers[task.Provider], nil)
+		pullErr = safeIngestionError(pullErr)
+		result.Reason = inferPullReason(result, pullErr)
 		next := now.Add(task.Every)
 		halted := false
 		message := ""
@@ -155,15 +159,25 @@ func RunDue(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig, now time.Ti
 			if now.Add(delay).After(next) {
 				next = now.Add(delay)
 			}
-			log.Printf("scheduled pull %s failed (halted=%t): %v", task.Provider, halted, pullErr)
 		} else {
 			failures = 0
-			log.Printf("scheduled pull %s: %s", task.Provider, result.Outcome)
 		}
 		if result.RetryAfter != nil && result.RetryAfter.After(next) {
 			next = *result.RetryAfter
 		}
-		_, err = db.Exec(ctx, "UPDATE schedule_state SET next_run=greatest(next_run,$2),last_finished=now(),halted=$3,failures=$4,last_error=$5 WHERE provider=$1", task.Provider, next, halted, failures, message)
+		var recordedNext *time.Time
+		err = db.QueryRow(ctx, "UPDATE schedule_state SET next_run=greatest(next_run,$2),last_finished=now(),halted=$3,failures=$4,last_error=$5,last_outcome=$6,last_reason=$7,blocked_by=$8 WHERE provider=$1 RETURNING next_run", task.Provider, next, halted, failures, message, result.Outcome, result.Reason, result.BlockedBy).Scan(&recordedNext)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		level := slog.LevelInfo
+		if pullErr != nil || err != nil {
+			level = slog.LevelError
+		}
+		ingestionLogger(ctx).Log(ctx, level, "Ingestion schedule decision", "event", "ingestion.schedule", "provider", task.Provider, "family", providerFamily(providers[task.Provider]), "run_id", result.RunID, "outcome", result.Outcome, "reason", result.Reason, "message", diagnosticText(result.Message, 1024), "blocked_by", result.BlockedBy, "halted", halted, "failures", failures, "http_status", result.HTTPStatus, "next_run", recordedNext, "state_recorded", err == nil && recordedNext != nil, "error", message)
+		if err != nil {
+			ingestionLogger(ctx).ErrorContext(ctx, "Could not persist schedule decision", "event", "ingestion.schedule_record_failed", "provider", task.Provider, "error", diagnosticText(err.Error(), 2048))
+		}
 		if err != nil {
 			return err
 		}
@@ -194,11 +208,14 @@ func ResumeSchedule(ctx context.Context, db *pgxpool.Pool, provider string) erro
 	if floor == 0 {
 		return fmt.Errorf("unknown provider")
 	}
-	_, err := db.Exec(ctx, `UPDATE schedule_state SET halted=false,failures=0,last_error='',next_run=greatest(next_run,coalesce((SELECT max(started_at)+$2::bigint*interval '1 second' FROM pull_runs WHERE provider=$1),now()),coalesce((SELECT max(retry_after) FROM pull_runs WHERE provider=$1),now())) WHERE provider=$1`, provider, int64(floor.Seconds()))
-	return err
+	tag, err := db.Exec(ctx, `UPDATE schedule_state SET halted=false,failures=0,last_error='',last_outcome='resumed',last_reason='operator_resume',blocked_by='',next_run=greatest(next_run,coalesce((SELECT max(started_at)+$2::bigint*interval '1 second' FROM pull_runs WHERE provider=$1),now()),coalesce((SELECT max(retry_after) FROM pull_runs WHERE provider=$1),now())) WHERE provider=$1`, provider, int64(floor.Seconds()))
+	if err == nil {
+		ingestionLogger(ctx).InfoContext(ctx, "Provider resume requested", "event", "ingestion.resume", "provider", provider, "reason", "operator_resume", "state_updated", tag.RowsAffected() > 0)
+	}
+	return safeIngestionError(err)
 }
 func ScheduleStatus(ctx context.Context, db *pgxpool.Pool) ([]map[string]any, error) {
-	rows, err := db.Query(ctx, "SELECT provider,interval_seconds,next_run,last_started,last_finished,halted,failures,last_error FROM schedule_state ORDER BY provider")
+	rows, err := db.Query(ctx, "SELECT provider,interval_seconds,next_run,last_started,last_finished,halted,failures,last_error,last_outcome,last_reason,blocked_by FROM schedule_state ORDER BY provider")
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +228,9 @@ func ScheduleStatus(ctx context.Context, db *pgxpool.Pool) ([]map[string]any, er
 		}
 		entry := map[string]any{}
 		for i, f := range rows.FieldDescriptions() {
+			if f.Name == "last_error" {
+				values[i] = diagnosticText(fmt.Sprint(values[i]), 2048)
+			}
 			entry[f.Name] = values[i]
 		}
 		result = append(result, entry)

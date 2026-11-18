@@ -220,7 +220,11 @@ func run() error {
 		return errors.Join(failures...)
 	}
 	if command == "pull-status" {
-		history, e := catalog.PullHistory(ctx, db)
+		name := *provider
+		if name == "all" {
+			name = ""
+		}
+		history, e := catalog.PullHistoryForProvider(ctx, db, name)
 		if e != nil {
 			return e
 		}
