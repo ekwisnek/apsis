@@ -48,6 +48,10 @@ for (const [kind, body] of [
   fs.writeFileSync(file, JSON.stringify(body));
   run(['import','--kind',kind,'--file',file,'--source',`ci-${kind}`]);
 }
+// Catalog metadata fixtures remain a separate attributed SatNOGS dataset.
+for (const kind of ['satnogs-satellites','satnogs-transmitters']) {
+ run(['import','--kind',kind,'--file',`internal/catalog/testdata/${kind}.json`,'--source',`ci-${kind}`]);
+}
 const server = spawn(binary, ['serve', '--addr', `127.0.0.1:${port}`], {env, cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
 const log = fs.createWriteStream(path.join(root, 'test-results/e2e-server.log'), {flags: 'w'});
 server.stdout.pipe(log); server.stderr.pipe(log, {end: false});

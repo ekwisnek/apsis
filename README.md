@@ -105,4 +105,6 @@ Database integration tests require a **disposable** database and truncate tables
 
 The [documentation index](docs/README.md) links to task-specific READMEs for ingestion, analysis, investigations, accounts, alerts, API usage and operations. The [Reference branding guide](docs/branding/README.md) describes the selected identity and production artwork.
 
+Provider attribution and data reuse: [data licenses](DATA-LICENSES.md).
+
 Support and data corrections: [apsis_support@ctrlplane.net](mailto:apsis_support@ctrlplane.net).

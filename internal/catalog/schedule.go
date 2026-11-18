@@ -24,6 +24,8 @@ func PolicyMinimum(provider string) time.Duration {
 		return 2 * time.Hour
 	}
 	switch provider {
+	case "satnogs-satellites", "satnogs-transmitters":
+		return 24 * time.Hour // Conservative metadata polling policy, not a published SatNOGS quota.
 	case "launches-upcoming", "launches-recent":
 		return time.Hour
 	case "socrates":

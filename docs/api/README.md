@@ -18,3 +18,5 @@ This lists core endpoints. Feature-specific APIs are documented in the [task gui
 - `GET /api/admin/users`, `GET /api/admin/users/{id}`, `POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `DELETE /api/admin/users/{id}`: administrator-only account lifecycle management.
 
 - `GET /api/ssa-data?kind=weather&from=YYYY-MM-DD&to=YYYY-MM-DD`: retained multi-source weather observations and NOAA bulletins over at most 366 inclusive UTC days. See [selection, provenance and limits](../earth-ssa/README.md).
+
+- `GET /api/objects/{id}/satnogs` (or `?download=1`): public retained satellite/transmitter metadata with portable CC BY-SA 4.0 attribution. See [SatNOGS API and limits](../satnogs/README.md#public-api-and-downloads).

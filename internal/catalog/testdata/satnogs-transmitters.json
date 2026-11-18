@@ -1,0 +1,5 @@
+[
+  {"uuid":"fixturetransmitter0001","sat_id":"TEST-0000-0000-0000-0001","norad_cat_id":25544,"norad_follow_id":null,"description":"CI VHF telemetry","status":"active","type":"Transmitter","downlink_low":145825000,"downlink_high":145825000,"uplink_low":null,"uplink_high":null,"mode":"AFSK","uplink_mode":null,"baud":1200,"alive":true,"unconfirmed":false,"invert":false,"service":"Amateur","citation":"https://example.invalid/transmitter-source","updated":"2026-11-13T00:00:00Z"},
+  {"uuid":"fixturetransmitter0002","sat_id":"TEST-0000-0000-0000-0002","norad_cat_id":null,"norad_follow_id":25544,"description":"FOLLOW ID RADIO","status":"active","downlink_low":437000000,"citation":"Synthetic follow ID"},
+  {"uuid":"fixturetransmitter0003","sat_id":"OTHR-0000-0000-0000-0003","norad_cat_id":25544,"description":"CONFLICTING RADIO","status":"active","downlink_low":440000000,"citation":"Synthetic conflicting identity"}
+]

@@ -20,26 +20,27 @@ import (
 // A manifest describes exact response bytes, not a reconstruction from database
 // rows. Each capture has a sidecar; identical payloads share a content-addressed file.
 type Snapshot struct {
-	Version      int        `json:"version"`
-	ExpiredAt    *time.Time `json:"expired_at,omitempty"`
-	Provider     string     `json:"provider"`
-	Kind         string     `json:"kind"`
-	Source       string     `json:"source"`
-	SourceURL    string     `json:"source_url,omitempty"`
-	Origin       string     `json:"origin"`
-	Payload      string     `json:"payload"`
-	SHA256       string     `json:"sha256"`
-	Bytes        int64      `json:"bytes"`
-	ArchivedAt   time.Time  `json:"archived_at"`
-	FetchedAt    *time.Time `json:"fetched_at,omitempty"`
-	ObservedAt   *time.Time `json:"observed_at,omitempty"`
-	HTTPStatus   int        `json:"http_status,omitempty"`
-	ContentType  string     `json:"content_type,omitempty"`
-	ETag         string     `json:"etag,omitempty"`
-	LastModified string     `json:"last_modified,omitempty"`
-	RunID        int64      `json:"run_id,omitempty"`
-	Validation   string     `json:"validation"`
-	Error        string     `json:"error,omitempty"`
+	Attribution  *DataAttribution `json:"attribution,omitempty"`
+	Version      int              `json:"version"`
+	ExpiredAt    *time.Time       `json:"expired_at,omitempty"`
+	Provider     string           `json:"provider"`
+	Kind         string           `json:"kind"`
+	Source       string           `json:"source"`
+	SourceURL    string           `json:"source_url,omitempty"`
+	Origin       string           `json:"origin"`
+	Payload      string           `json:"payload"`
+	SHA256       string           `json:"sha256"`
+	Bytes        int64            `json:"bytes"`
+	ArchivedAt   time.Time        `json:"archived_at"`
+	FetchedAt    *time.Time       `json:"fetched_at,omitempty"`
+	ObservedAt   *time.Time       `json:"observed_at,omitempty"`
+	HTTPStatus   int              `json:"http_status,omitempty"`
+	ContentType  string           `json:"content_type,omitempty"`
+	ETag         string           `json:"etag,omitempty"`
+	LastModified string           `json:"last_modified,omitempty"`
+	RunID        int64            `json:"run_id,omitempty"`
+	Validation   string           `json:"validation"`
+	Error        string           `json:"error,omitempty"`
 }
 
 var snapshotProvider = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -53,7 +54,7 @@ func snapshotExtension(kind string) string {
 		return ".ndjson"
 	case "socrates":
 		return ".csv"
-	case "gfz-kp", "noaa-alerts", "noaa-kp", "noaa-f107", "cdm", "ll2", "supgp":
+	case "satnogs-satellites", "satnogs-transmitters", "gfz-kp", "noaa-alerts", "noaa-kp", "noaa-f107", "cdm", "ll2", "supgp":
 		return ".json"
 	case "satcat":
 		return ".csv"
@@ -119,6 +120,11 @@ func SaveSnapshot(root, rawPath string, metadata Snapshot) (string, error) {
 	dir := filepath.Join(root, metadata.Provider)
 	if err = os.MkdirAll(dir, 0755); err != nil {
 		return "", err
+	}
+	if isSatNOGS(metadata.Kind) {
+		a := SatNOGSAttribution()
+		metadata.Attribution = &a
+		metadata.Attribution.Changes = "Source bytes archived unchanged; see the source license and original record citations."
 	}
 	metadata.Version = 1
 	metadata.SHA256 = digest

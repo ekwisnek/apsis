@@ -1,0 +1,8 @@
+#satnogs-details pre {
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+#satnogs-details dd, #satnogs-details .hint { overflow-wrap: anywhere; }

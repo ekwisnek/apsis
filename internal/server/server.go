@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -83,6 +84,25 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 			return
 		}
 		write(w, digest)
+	})
+	mux.HandleFunc("GET /api/objects/{id}/satnogs", func(w http.ResponseWriter, r *http.Request) {
+		id, e := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if e != nil || id < 1 || id > 999999999 {
+			http.Error(w, "invalid NORAD catalog ID", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		data, e := catalog.SatNOGSObject(ctx, db, id)
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		w.Header().Set("Link", "<"+catalog.SatNOGSLicenseURL+">; rel=\"license\"")
+		if r.URL.Query().Get("download") == "1" {
+			w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"apsis-satnogs-%d.json\"", id))
+		}
+		write(w, data)
 	})
 	mux.HandleFunc("GET /api/supgp", func(w http.ResponseWriter, r *http.Request) {
 		id, e := strconv.ParseInt(r.URL.Query().Get("object"), 10, 64)
