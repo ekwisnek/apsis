@@ -96,6 +96,14 @@
     {
       "provider": "supgp-telesat",
       "interval": "6h"
+    },
+    {
+      "provider": "gfz-kp",
+      "interval": "24h"
+    },
+    {
+      "provider": "noaa-alerts",
+      "interval": "30m"
     }
   ]
 }

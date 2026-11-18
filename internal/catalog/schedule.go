@@ -28,6 +28,10 @@ func PolicyMinimum(provider string) time.Duration {
 		return time.Hour
 	case "socrates":
 		return 12 * time.Hour
+	case "gfz-kp":
+		return 24 * time.Hour // Conservative application policy, not a published API quota.
+	case "noaa-alerts":
+		return 15 * time.Minute // Conservative polling floor; bulletins are event driven.
 	case "noaa-kp":
 		return 3 * time.Hour
 	case "noaa-f107":

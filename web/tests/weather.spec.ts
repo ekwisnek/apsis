@@ -1,0 +1,32 @@
+import {test,expect} from './fixtures';
+
+test('historical weather annotates epochs and captures reproducible public bulletins',async({page})=>{
+ await page.goto('/');
+ await expect(page.locator('#render-count')).toContainText('2 propagated');
+ await page.locator('#search').fill('25544');
+ await page.locator('#results button').first().click();
+ await page.locator('#analysis-tab').click();
+ await page.locator('[data-tool="weather"]').click();
+ await page.locator('#ssa-weather-selected').click();
+ await page.locator('#ssa-weather-form button[type="submit"]').click();
+ await expect(page.locator('#ssa-weather-results')).toContainText('Historical space-weather context');
+ await expect(page.locator('#ssa-weather-results')).toContainText('6.333');
+ await expect(page.locator('#ssa-weather-results')).toContainText('CI synthetic geomagnetic warning');
+ await expect(page.locator('#ssa-weather-results')).toContainText('Retained NOAA bulletins');
+ await expect(page.locator('#ssa-weather-results')).toContainText('Observed index time series');
+ await page.locator('#investigation-panel > summary').click();
+ await page.locator('#investigation-capture').click();
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#investigation-export').click();
+ const download=await downloadPromise,stream=await download.createReadStream(),chunks:Buffer[]=[];
+ for await(const chunk of stream!)chunks.push(chunk);
+ const saved=JSON.parse(Buffer.concat(chunks).toString());
+ const run=saved.runs[0];
+ expect(run.snapshot.inputs.weather_context_version).toBe(2);
+ const imports=run.snapshot.evidence.imports;
+ expect(imports.some((s:{feed_kind:string})=>s.feed_kind==='gfz-kp')).toBe(true);
+ expect(imports.flatMap((s:{data:{snapshot_sha256?:string}[]})=>s.data).every((r:{snapshot_sha256?:string})=>/^[a-f0-9]{64}$/.test(r.snapshot_sha256??''))).toBe(true);
+ await page.locator('#investigation-reproduce').click();
+ await expect(page.locator('#investigation-run option')).toHaveCount(2);
+ await expect(page.locator('#ssa-weather-results')).toContainText('CI synthetic geomagnetic warning');
+});

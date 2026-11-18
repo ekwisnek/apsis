@@ -61,4 +61,33 @@ const bounded=variants({...solution.omm,VALID_FROM:new Date(start+60000).toISOSt
 await assert.rejects(()=>supgpAnalysis({...comparisonInputs,supgp_extrapolate:true},variants({...solution.omm,MANEUVER_TIME:new Date(start+1800000).toISOString()})),/crosses a declared/);await assert.rejects(()=>supgpAnalysis(comparisonInputs,variants({...solution.omm,OBJECT_NAME:'PRIMARY [PM]',MANEUVER_TIME:new Date(start+7200000).toISOString()})),/post-maneuver/);await assert.rejects(()=>supgpAnalysis(comparisonInputs,variants({...solution.omm,REF_FRAME:'EME2000'})),/unsupported REF_FRAME/);
 console.log('PASS: GP–SupGP identity and frame checks, identical trajectories, RAC basis, full-window sampled maximum, RMS distinction, validity/maneuver bounds and frozen evidence');
 console.log('PASS: SHA-256, imports, between-sample close approaches, relative speed, grouped events, decay regression, same-epoch revisions, anomalies, dateline regions, access gaps, sunlight/eclipse, observation windows, fleet/launch/relationship analysis, weather matching and investigation validation');
+
+// Historical weather uses an explicit method version so v1 captures reproduce.
+const weatherInputs={...inputs,weather_context_version:2,from:epoch.slice(0,10),to:epoch.slice(0,10)};
+const bulletin={value_kind:'bulletin',product_id:'K05W',issued_at:epoch,category:'Warning',headline:'WARNING: Geomagnetic activity expected',message:'Synthetic warning; no real advisory.',valid_from:epoch,valid_to:new Date(start+3600000).toISOString(),serial_number:'100',snapshot_sha256:hash};
+const weatherEvidence={...evidence,history:[history[0]],imports:[
+ {kind:'weather',feed_kind:'noaa-kp',source:'NOAA',filename:'noaa.json',sha256:hash,data:[{observed_at:epoch,kp:6,quality:'reported'}]},
+ {kind:'weather',feed_kind:'gfz-kp',source:'GFZ',filename:'gfz.json',sha256:hash,data:[{observed_at:epoch,kp:6.333,quality:'def',interval_seconds:10800,snapshot_sha256:hash}]},
+ {kind:'weather',feed_kind:'noaa-alerts',source:'NOAA bulletins',filename:'alerts.json',sha256:hash,data:[bulletin,{...bulletin,product_id:'K06W',issued_at:new Date(start+2*3600000).toISOString(),valid_from:undefined,valid_to:undefined},{...bulletin,product_id:'CANCEL',category:'Cancellation'},{...bulletin,product_id:'OUTSIDE',issued_at:'2025-01-01T00:00:00Z',valid_from:undefined,valid_to:undefined}]}
+]};
+for(const source of weatherEvidence.imports)validateImportData('weather',source.data);
+const historicalWeather=ssa.weatherAnalysis(weatherInputs,weatherEvidence);
+assert.equal(ssa.weatherAnalysis(weatherInputs,{...weatherEvidence,history:[history[0],history[0]]}).total,1,'repeated observations do not duplicate an element');
+assert.equal(historicalWeather.rows[0].kp,6.333,'equal-time definitive GFZ tie');
+assert.equal(historicalWeather.rows[0].kp_source,'GFZ');
+assert.equal(historicalWeather.summary.weather_samples,2,'independent source observations remain distinct');
+assert.equal(historicalWeather.summary.noaa_bulletins,3,'out-of-window bulletins excluded');
+assert(historicalWeather.rows[0].issued_bulletins.includes('K06W'),'later same-day issuance is a separate annotation');
+assert(!historicalWeather.rows[0].declared_intervals.includes('K06W'),'unknown validity is never inferred');
+assert(!historicalWeather.rows[0].declared_intervals.includes('CANCEL'),'cancellations are not warning intervals');
+assert(historicalWeather.rows[0].declared_intervals.includes('K05W'));
+assert.equal(historicalWeather.tables[0].rows[0].message,bulletin.message);
+assert.equal(historicalWeather.tables[1].rows.length,2);
+validateSnapshot({tool:'weather',engine:'apsis-earth-ssa/1;satellite.js/6.0.1',started_at:epoch,completed_at:epoch,inputs:weatherInputs,evidence:weatherEvidence,output:historicalWeather});
+assert(sameSSAResults(historicalWeather,ssa.weatherAnalysis(weatherInputs,JSON.parse(JSON.stringify(weatherEvidence)))));
+for(const bad of [{...bulletin,kp:9},{observed_at:epoch,kp:3,issued_at:epoch},{...bulletin,valid_from:'bad'},{...bulletin,valid_to:'2020-01-01T00:00:00Z'},{observed_at:epoch,kp:NaN},{observed_at:epoch,kp:3,quality:'forecast'}])assert.throws(()=>validateImportData('weather',[bad]));
+const gap=ssa.weatherAnalysis(weatherInputs,{...weatherEvidence,imports:[]});assert.equal(gap.rows[0].kp,null);assert.equal(gap.summary.epochs_without_weather,1);
+const clipped=ssa.weatherAnalysis(weatherInputs,{...weatherEvidence,imports:weatherEvidence.imports.map(s=>({...s,truncated:true}))});assert.equal(clipped.summary.provider_rows_truncated,true);
+const legacyWeather=ssa.weatherAnalysis(inputs,{...evidence,history,imports:[{kind:'weather',filename:'kp.json',sha256:hash,data:[{observed_at:history[0].epoch,kp:6}]}]});assert.deepEqual(legacyWeather,weather,'legacy weather captures keep their output schema and method');
+console.log('PASS: historical weather source selection, quality, gaps, NOAA annotations, validity, raw provenance and legacy reproduction');
 })().catch(e=>{console.error(e);process.exit(1)});

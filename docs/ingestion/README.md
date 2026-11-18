@@ -17,6 +17,7 @@ Supported formats:
 | --- | --- |
 | `omm-json` | Raw OMM JSON array, converted in a temporary directory for import; the input file stays unchanged. |
 | `omm` (default) | OMM NDJSON, one JSON object per line, up to 1 MiB per line; Earth/TEME/UTC/SGP4. Numeric strings are accepted. Naive epochs are interpreted as UTC. |
+| `gfz-kp`, `noaa-alerts` | Raw GFZ Kp JSON or NOAA SWPC bulletin arrays; see [historical weather](../earth-ssa/README.md#decay-changes-and-weather). |
 | `supgp` | Supplemental OMM CSV or JSON arrays; retained separately for comparisons. See [SupGP](../supgp/README.md). |
 | `satcat` | Header-based CSV with `NORAD_CAT_ID` and `OBJECT_NAME`; optional columns follow CelesTrak's CSV format. |
 | `gcat` | GCAT object-catalog TSV, including `#JCAT` and comment lines. Requires `JCAT`, `Satcat`, `Piece`, `Name`, and `Type`. Payload catalogs and launch lists are different formats. |
