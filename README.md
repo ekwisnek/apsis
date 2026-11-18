@@ -27,7 +27,7 @@ docker compose exec app apsis pull --provider all
 docker compose exec app apsis pull-status
 ```
 
-Built-in providers are `supgp-iss`, `supgp-gps`, `launches-upcoming`, `launches-recent`, `omm-active`, `omm-debris`, `omm-rocket-bodies`, `omm-geo-zone`, `omm-analyst`, `satcat`, `gcat`, `gcat-extended`, `satcat-owners`, `satcat-sites`, `gcat-orgs`, `socrates`, `noaa-kp`, and `noaa-f107`. `all` runs them sequentially. Recent requests are deferred by provider safety intervals; failed providers pause until investigated. The browser serves assets, Earth imagery, and runtime workers locally. Its content security policy permits only same-origin connections.
+Built-in providers are `supgp-iss`, `supgp-gps`, `supgp-starlink`, `supgp-planet`, `supgp-glonass`, `supgp-css`, `supgp-intelsat`, `supgp-telesat`, `launches-upcoming`, `launches-recent`, `omm-active`, `omm-debris`, `omm-rocket-bodies`, `omm-geo-zone`, `omm-analyst`, `satcat`, `gcat`, `gcat-extended`, `satcat-owners`, `satcat-sites`, `gcat-orgs`, `socrates`, `noaa-kp`, and `noaa-f107`. `all` runs them sequentially. Recent requests are deferred by provider safety intervals; failed providers pause until investigated. The browser serves assets, Earth imagery, and runtime workers locally. Its content security policy permits only same-origin connections.
 
 Orbital coverage combines CelesTrak's active group, debris-name (`NAME=DEB`), rocket-body-name (`NAME=R%2FB`), GEO protected zone plus (`SPECIAL=GPZ-PLUS`), and analyst group queries. These documented selections broaden debris, rocket-body, and inactive GEO coverage; they are not a complete catalog or a guarantee of object classification. Inactive LEO payloads remain incompletely covered. Object types and operational status still come from confirmed SATCAT/GCAT enrichment. Unnamed analyst objects display their NORAD identifier. Overlapping elements deduplicate while each source observation and all orbital history remain retained. See [CelesTrak GP query documentation](https://celestrak.org/NORAD/documentation/gp-data-formats.php).
 
@@ -177,6 +177,9 @@ The override mounts [deploy/schedules.json](deploy/schedules.json) read-only and
 | --- | --- | --- | --- |
 | `supgp-iss` | 2 hours | 2 hours | CelesTrak requests a two-hour floor for SupGP. |
 | `supgp-gps` | 24 hours | 2 hours | Daily almanac-derived product; conservative default with the SupGP request floor. |
+| `supgp-starlink`, `supgp-css` | 2 hours | 2 hours | Configurable default respecting the SupGP floor. |
+| `supgp-planet`, `supgp-intelsat`, `supgp-telesat` | 6 hours | 2 hours | Conservative configurable default. |
+| `supgp-glonass` | 24 hours | 2 hours | Conservative default for rapid-ephemeris-derived solutions. |
 | All `omm-*` providers | 2 hours | 2 hours | CelesTrak documents GP updates every two hours. |
 | `launches-upcoming`, `launches-recent` | 6 hours | 1 hour per feed | Conservative application policy below LL2’s anonymous 15 requests/hour limit; shared locking and failure pause. |
 | `socrates` | 12 hours | 12 hours | Conservative interval above the documented 10–11 hour update cadence. |
@@ -339,9 +342,9 @@ No new upstream feed, credentials or schedule is introduced. Existing raw snapsh
 
 ## GP–SupGP comparison
 
-Analysis → Evidence & investigation → **GP–SupGP comparison** compares two explicitly selected retained solutions at identical UTC instants using Satellite.js SGP4 in TEME. The initial public CelesTrak feeds are `SOURCE=ISS-E` and `SOURCE=GPS-A`. Both use JSON/OMM and an enforced two-hour floor. Deployment intervals in `deploy/schedules.json` are two hours for ISS and 24 hours for the almanac-derived GPS product. No authenticated Space-Track access is used. Ordinary development and browser analysis never contact providers.
+Analysis → Evidence & investigation → **GP–SupGP comparison** compares two explicitly selected retained solutions at identical UTC instants using Satellite.js SGP4 in TEME. Public CelesTrak feeds include ISS (`ISS-E`), GPS almanac (`GPS-A`), Starlink (`SpaceX-E`), Planet (`Planet-E`), GLONASS (`GLONASS-RE`), CSS (`CSS-E`), Intelsat (`Intelsat-E`) and Telesat (`Telesat-E`). Downloads use CSV/OMM, as requested by CelesTrak’s usage policy updated November 16, 2026. JSON/OMM snapshots remain supported for offline import and replay. All feeds enforce a two-hour request floor. Deployment intervals in `deploy/schedules.json` are two hours for ISS, CSS and Starlink; six hours for Planet, Intelsat and Telesat; and 24 hours for GPS and GLONASS. These are conservative application defaults, not claims about each provider’s publication cadence. Only the feeds listed in deployment configuration are scheduled. No authenticated Space-Track access is used. Ordinary development and browser analysis never contact providers.
 
-SupGP imports use `--kind supgp` and remain in the analysis snapshot store, separate from `objects`, `elements` and GP history. They cannot change Explore's default GP solution or add unmatched objects to the globe. Raw JSON responses are archived in ignored `data/raw/supgp-*`; normalized source metadata, source observations, same-epoch revisions and all prior snapshots remain retained. A source failure stops the shared CelesTrak family for human investigation; explicit resume and request floors still apply.
+SupGP imports use `--kind supgp` and remain in the analysis snapshot store, separate from `objects`, `elements` and GP history. They cannot change Explore's default GP solution or add unmatched objects to the globe. Raw CSV or JSON responses are archived in ignored `data/raw/supgp-*`; normalized source metadata, source observations, same-epoch revisions and all prior snapshots remain retained. A source failure stops the shared CelesTrak family for human investigation; explicit resume and request floors still apply.
 
 Choose an object, GP history entry, SupGP source/variant, UTC start, 1/6/24-hour window and 15/30/60/300-second sample interval. The selector returns the newest 200 distinct SupGP solutions per catalog ID and discloses truncation; all database history remains stored. Repeated identical solutions show their latest source observation. The default supplemental choice prefers nominal solutions in the newest import, nearest the requested start. Names never establish identity: catalog IDs must agree, and supplied international designators must be valid and compatible. Conflicts stop the calculation. Missing SupGP coverage is reported explicitly.
 
@@ -356,6 +359,8 @@ Explicit production seed:
 ```sh
 docker compose exec app apsis pull --provider supgp-iss
 docker compose exec app apsis pull --provider supgp-gps
+docker compose exec app apsis pull --provider supgp-starlink
+docker compose exec app apsis pull --provider supgp-intelsat
 ```
 
 Offline import:

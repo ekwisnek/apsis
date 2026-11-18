@@ -20,6 +20,9 @@ import (
 // come from the deployment file. GCAT publishes no numerical polling limit;
 // daily is a deliberately conservative application policy, not a provider claim.
 func PolicyMinimum(provider string) time.Duration {
+	if isGPProvider(provider) {
+		return 2 * time.Hour
+	}
 	switch provider {
 	case "launches-upcoming", "launches-recent":
 		return time.Hour
@@ -29,8 +32,6 @@ func PolicyMinimum(provider string) time.Duration {
 		return 3 * time.Hour
 	case "noaa-f107":
 		return 24 * time.Hour
-	case "omm-active", "omm-debris", "omm-rocket-bodies", "omm-geo-zone", "omm-analyst", "supgp-iss", "supgp-gps":
-		return 2 * time.Hour
 	case "satcat":
 		return 12 * time.Hour
 	case "gcat", "gcat-extended", "satcat-owners", "satcat-sites", "gcat-orgs":

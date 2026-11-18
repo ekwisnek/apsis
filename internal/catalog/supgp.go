@@ -1,12 +1,16 @@
 package catalog
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,6 +19,67 @@ import (
 // Supplemental elements live in analysis_rows, never in the default GP catalog.
 // Keep every supplied OMM field, including DATA_SOURCE, RMS and variant markers.
 func readSupGP(r io.Reader, visit func(map[string]any) error) error {
+	reader := bufio.NewReader(r)
+	// Detect content, not filenames: archived HTTP payloads often end in .php.
+	for {
+		b, e := reader.Peek(1)
+		if e != nil {
+			return e
+		}
+		if !bytes.ContainsAny(b, " \t\r\n") {
+			break
+		}
+		_, _ = reader.ReadByte()
+	}
+	b, _ := reader.Peek(1)
+	if b[0] == '[' {
+		return readSupGPJSON(reader, visit)
+	}
+	csvReader := csv.NewReader(reader)
+	headers, e := csvReader.Read()
+	if e != nil {
+		return e
+	}
+	seen := map[string]bool{}
+	for i, key := range headers {
+		key = strings.TrimSpace(strings.TrimPrefix(key, "\ufeff"))
+		if key == "" || seen[key] {
+			return fmt.Errorf("empty or duplicate SupGP CSV header")
+		}
+		headers[i], seen[key] = key, true
+	}
+	if !seen["NORAD_CAT_ID"] || !seen["EPOCH"] {
+		return fmt.Errorf("missing SupGP CSV identity/epoch headers")
+	}
+	rows := []map[string]any{}
+	for {
+		values, e := csvReader.Read()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return e
+		}
+		if len(rows) == 100000 {
+			return fmt.Errorf("too many SupGP solutions")
+		}
+		row := map[string]any{}
+		for i, value := range values {
+			// Optional blank metadata is absent; required blank numbers still fail Normalize.
+			if value != "" {
+				row[headers[i]] = value
+			}
+		}
+		rows = append(rows, row)
+	}
+	raw, e := json.Marshal(rows)
+	if e != nil {
+		return e
+	}
+	return readSupGPJSON(bytes.NewReader(raw), visit)
+}
+
+func readSupGPJSON(r io.Reader, visit func(map[string]any) error) error {
 	decoder := json.NewDecoder(r)
 	var rows []json.RawMessage
 	if e := decoder.Decode(&rows); e != nil {

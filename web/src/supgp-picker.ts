@@ -17,7 +17,7 @@ export function setupSupGPPicker(status:(message:string)=>void){
    const selectedGP=options.latest?history[0]?.element_id:options.gpID??history[0]?.element_id,selectedSup=options.latest?current[0]?.solution_id:options.supID??current[0]?.solution_id;paint(selectedGP,selectedSup);
    if(options.gpID&&!options.latest&&!history.some(h=>h.element_id===options.gpID)||options.supID&&!options.latest&&!solutions.some(s=>s.solution_id===options.supID))throw new Error('The previously selected solution is outside the returned history. Choose a retained solution again; captured runs can still reproduce offline.');
    if(options.latest&&previous&&!current.length)throw new Error('The captured SupGP source/variant is unavailable. Choose a source explicitly.');
-   status(solutions.length?`${solutions.length} distinct SupGP solutions retained for this object${source?.truncated?' · selector limited to newest 200':''}. Choose both solutions and run the comparison.`:'No supplemental solution is retained for this catalog ID. Configured feeds cover ISS ephemerides and GPS almanac.');
+   status(solutions.length?`${solutions.length} distinct SupGP solutions retained for this object${source?.truncated?' · selector limited to newest 200':''}. Choose both solutions and run the comparison.`:'No supplemental solution is retained for this catalog ID. Coverage depends on which supplemental feeds have been imported.');
   }catch(error){if(ticket===version){paint(Number(gp.value),Number(sup.value));status(error instanceof Error?error.message:'Could not load supplemental solutions.')}throw error}
  }
  async function evidence(primary:CatalogRecord,i:SSAInputs,latest:boolean):Promise<SSAEvidence>{
