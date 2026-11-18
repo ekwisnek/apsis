@@ -1,2 +1,0 @@
-document.querySelectorAll('[data-canvas]').forEach(button=>button.addEventListener('click',()=>{const stage=button.closest('.cover-stage'),dark=button.dataset.canvas==='dark';stage.dataset.preview=dark?'dark':'light';const image=stage.querySelector('img');image.src=image.src.replace(/lockup-(primary|inverse)\.svg/,dark?'lockup-inverse.svg':'lockup-primary.svg');stage.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)))}));
-document.querySelectorAll('[data-print]').forEach(button=>button.addEventListener('click',()=>window.print()));
