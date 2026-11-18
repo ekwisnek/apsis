@@ -32,6 +32,8 @@ func Providers() []Provider {
 		{"launches-upcoming", "ll2", "tsd-launches-upcoming", "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?format=json&mode=normal&limit=100&ordering=net&include_suborbital=false&hide_recent_previous=true"},
 		{"launches-recent", "ll2", "tsd-launches-recent", "https://ll.thespacedevs.com/2.3.0/launches/previous/?format=json&mode=normal&limit=100&ordering=-net&include_suborbital=false"},
 		{"socrates", "socrates", "celestrak-socrates", "https://celestrak.org/SOCRATES/sort-minRange.csv"},
+		{"gfz-kp", "gfz-kp", "gfz-kp", gfzHistoryURL(time.Now())},
+		{"noaa-alerts", "noaa-alerts", "noaa-swpc-alerts", "https://services.swpc.noaa.gov/products/alerts.json"},
 		{"noaa-kp", "noaa-kp", "noaa-swpc-kp", "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"},
 		{"noaa-f107", "noaa-f107", "noaa-swpc-f107", "https://services.swpc.noaa.gov/json/f107_cm_flux.json"},
 		{"satcat", "satcat", "celestrak-satcat", "https://celestrak.org/pub/satcat.csv"},

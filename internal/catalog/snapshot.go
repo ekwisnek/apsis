@@ -53,7 +53,7 @@ func snapshotExtension(kind string) string {
 		return ".ndjson"
 	case "socrates":
 		return ".csv"
-	case "noaa-kp", "noaa-f107", "cdm", "ll2", "supgp":
+	case "gfz-kp", "noaa-alerts", "noaa-kp", "noaa-f107", "cdm", "ll2", "supgp":
 		return ".json"
 	case "satcat":
 		return ".csv"

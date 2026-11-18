@@ -139,7 +139,18 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		data, err := catalog.AnalysisSources(ctx, db, kind, id)
+		var data []map[string]any
+		var err error
+		if kind == "weather" {
+			from, to, e := catalog.WeatherWindow(r.URL.Query().Get("from"), r.URL.Query().Get("to"), time.Now())
+			if e != nil {
+				http.Error(w, e.Error(), 400)
+				return
+			}
+			data, err = catalog.WeatherSources(ctx, db, from, to)
+		} else {
+			data, err = catalog.AnalysisSources(ctx, db, kind, id)
+		}
 		if err != nil {
 			fail(w, err)
 			return

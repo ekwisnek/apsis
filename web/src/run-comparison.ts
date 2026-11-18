@@ -44,6 +44,7 @@ function timeWindow(s:AnalysisSnapshot){return s.tool==='history'?[s.inputs.from
 function observer(s:AnalysisSnapshot){return s.tool==='passes'?s.inputs.place:s.tool==='observation'?{latitude:s.inputs.latitude,longitude:s.inputs.longitude,elevation:s.inputs.elevation}:s.tool==='revisit'?{polygon:s.inputs.polygon,elevation:s.inputs.elevation,grid_degrees:s.inputs.grid_degrees}:null}
 function compatibility(a:AnalysisSnapshot,b:AnalysisSnapshot){const reasons:string[]=[];
  if(a.tool!==b.tool)reasons.push('Different analysis tools.');if(a.engine!==b.engine)reasons.push('Different calculation engines.');if(a.engine!==ENGINES[a.tool]||b.engine!==ENGINES[b.tool])reasons.push('An archived engine is unsupported for numeric deltas.');if(target(a)!==target(b))reasons.push('Different primary objects.');
+ if(a.tool==='weather'&&b.tool==='weather'&&a.inputs.weather_context_version!==b.inputs.weather_context_version)reasons.push('Different weather context methods.');
  if(a.tool==='history'&&b.tool==='history'&&a.inputs.metric!==b.inputs.metric)reasons.push('Different history metrics or units.');
  if(canonical(ids(a))!==canonical(ids(b)))reasons.push('Different captured object scopes.');
  if(canonical(timeWindow(a))!==canonical(timeWindow(b)))reasons.push('Different absolute time windows.');

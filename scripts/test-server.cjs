@@ -37,6 +37,17 @@ for (const [kind, file, source] of [
   ['satcat', 'satcat.csv', 'ci-satcat'],
   ['gcat', 'gcat.tsv', 'ci-gcat'],
 ]) run(['import', '--kind', kind, '--file', kind === 'omm' ? path.join(fixtureDir, file) : `internal/catalog/testdata/${file}`, '--source', source]);
+// Synthetic source responses follow the moving OMM fixture epoch, offline.
+const weatherTime = new Date(runEpoch).toISOString();
+const weatherBulletin = `Space Weather Message Code: WARK05\nSerial Number: 100\n\nWARNING: CI synthetic geomagnetic warning\n`;
+for (const [kind, body] of [
+  ['gfz-kp', {metadata:{source:'Synthetic GFZ fixture',license:'CC BY 4.0'},datetime:[weatherTime],Kp:[6.333],status:['def']}],
+  ['noaa-alerts', [{product_id:'K05W',issue_datetime:weatherTime,message:weatherBulletin}]],
+]) {
+  const file = path.join(fixtureDir, `${kind}.json`);
+  fs.writeFileSync(file, JSON.stringify(body));
+  run(['import','--kind',kind,'--file',file,'--source',`ci-${kind}`]);
+}
 const server = spawn(binary, ['serve', '--addr', `127.0.0.1:${port}`], {env, cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
 const log = fs.createWriteStream(path.join(root, 'test-results/e2e-server.log'), {flags: 'w'});
 server.stdout.pipe(log); server.stderr.pipe(log, {end: false});

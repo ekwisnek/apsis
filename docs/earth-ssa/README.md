@@ -19,6 +19,8 @@ All new analyses use a separate worker, support cancellation, and capture frozen
 | `socrates` | CelesTrak SOCRATES Plus raw CSV conjunction reports | 12 hours | 12 hours |
 | `noaa-kp` | NOAA SWPC observed planetary Kp | 3 hours | 3 hours |
 | `noaa-f107` | NOAA SWPC F10.7 radio flux observations | 24 hours | 24 hours |
+| `gfz-kp` | GFZ historical Kp, preceding year through yesterday UTC | 24 hours | 24 hours |
+| `noaa-alerts` | NOAA SWPC watches, warnings, alerts and summaries | 30 minutes | 15 minutes |
 
 CelesTrak’s current usage policy describes SOCRATES updates every 10–11 hours; Apsis uses a conservative 12-hour interval. NOAA floors are conservative application policies appropriate to the observation products, not claims of published NOAA API rate limits. Intervals remain deployment configuration, and all providers share the existing persisted claims, provider locks, conditional HTTP requests, failure pauses, and raw archive. Default Compose without the scheduling override still makes no upstream requests.
 
@@ -28,9 +30,13 @@ Explicit pulls:
 docker compose exec app apsis pull --provider socrates
 docker compose exec app apsis pull --provider noaa-kp
 docker compose exec app apsis pull --provider noaa-f107
+docker compose exec app apsis pull --provider gfz-kp
+docker compose exec app apsis pull --provider noaa-alerts
 ```
 
-Exact responses and manifests are retained under ignored `data/raw/<provider>/`. Atomic normalized imports use `enrichment_imports` for source provenance and `analysis_rows` for report/observation data. Repeat imports deduplicate. `GET /api/ssa-data?kind=weather` returns latest retained snapshots per source; `kind=conjunctions&object=25544` filters the latest report snapshots by either object ID. Each source includes its original hash, URL, snapshot/import times, full snapshot row count, returned subset, and a 10,000-row response limit. Earlier raw/normalized imports remain retained. The current UI uses the latest feed snapshots, not a merged historical space-weather archive.
+Exact responses and manifests are retained under ignored `data/raw/<provider>/`. Atomic normalized imports use `enrichment_imports` for source provenance and `analysis_rows` for report/observation data. Repeat imports deduplicate. `GET /api/ssa-data?kind=weather&from=YYYY-MM-DD&to=YYYY-MM-DD` reads retained observations and bulletins across imports. Dates are inclusive UTC days, limited to 366 days; omitted bounds default to a preceding-year window ending today. The response includes a 24-hour observation margin for independent nearest-sample matching and older bulletins with explicitly overlapping validity. Same-source/time revisions use the newest import; observations from different sources stay distinct. At most 10,000 rows are returned across groups, with `truncated` disclosed. Each row carries its original `snapshot_sha256`, snapshot/import timestamps and source URL. Group SHA-256 hashes identify the normalized selected evidence, not raw response bytes. All earlier imports remain retained. `kind=conjunctions&object=25544` continues to filter the latest report snapshots by either object ID.
+
+The GFZ query retrieves one bounded year of Kp, rather than the full archive on every pull. It preserves definitive (`def`), preliminary (`pre`) and unavailable status. Null/-1 missing values remain gaps. Older periods can be imported from GFZ JSON downloads using `--kind gfz-kp`; NOAA bulletin archive JSON can use `--kind noaa-alerts`. Scheduled bulletin capture builds history from the feed’s available coverage; it does not claim a complete historical NOAA archive. Empty NOAA bulletin arrays are accepted and never erase earlier events. GFZ’s 24-hour and NOAA bulletin’s 15-minute floors are conservative Apsis policies, not published numerical API quotas. Actual deployment intervals remain in `deploy/schedules.json`.
 
 A parser update can revalidate an archived response without another network request:
 
@@ -63,13 +69,21 @@ Decay analysis computes mean perigee/apogee/period from retained OMM, a descript
 
 Orbital-change analysis propagates consecutive epoch sets to the newer common epoch before measuring position residual. It also flags configurable perigee and inclination changes. Same-epoch revisions are counted separately; the newest retained revision per epoch supplies the trend. A discontinuity is evidence to inspect, not confirmation of a maneuver or breakup. Long observation gaps, drag and fit corrections affect interpretation.
 
-Weather analysis matches Kp and F10.7 independently to element epochs: nearest Kp within three hours, flux within 24 hours. Source observation times are shown. Unmatched values remain blank. Association in time does not establish causation, and no density/drag forecast is computed. Retained NOAA data can be supplemented with normalized JSON arrays:
+New **Space weather** runs correlate selected element epochs with retained Kp and F10.7 independently: nearest Kp within three hours and flux within 24 hours, including earlier or later observations. Ties at equal time distance prefer definitive GFZ Kp; source/quality and raw hashes remain visible in the result/evidence. Repeated observations of the same element do not duplicate an epoch; distinct element revisions remain. No gaps are interpolated or filled with zero. Kp times mark the start of three-hour intervals, not instantaneous measurements.
+
+The result includes element context, observed index time series and NOAA bulletin tables. All metrics use the captured data; each table displays at most 200 rows. NOAA bulletins issued on the same UTC day are annotations, including later issuances. Explicit validity intervals are shown separately. Watches/warnings describe expected conditions; alerts report thresholds. A declared interval does not establish that a warning remained active after amendments or cancellation. Full original messages preserve dates and severity that the parser cannot safely normalize. Issue, validity, begin and threshold times stay distinct. These are historical annotations, not a real-time alert service or proof that weather caused an orbital change. No density, drag or operational-impact forecast is computed.
+
+New captures set `inputs.weather_context_version=2`. Earlier captures without this field retain the original weather calculation for reproduction; **Rerun with latest** upgrades to the new method while preserving the old captured run. Source evidence is frozen; reproducing a run never queries providers. Different weather method versions are incompatible for numeric cross-run deltas.
+
+Normalized local observation files remain supported:
 
 ```json
 [{"observed_at":"2026-11-14T00:00:00Z","kp":3.33,"f107_sfu":120.5}]
 ```
 
-Weather files require time-zone-qualified timestamps and Kp 0–9 and/or F10.7 0–1000 sfu. Files are limited to 8 MiB and 10,000 rows each; up to five source snapshots accompany a run. File SHA-256 hashes are computed over exact uploaded bytes. They are provenance references, not signatures.
+Weather files require time-zone-qualified timestamps and Kp 0–9 and/or F10.7 0–1000 sfu. Normalized bulletins require `value_kind: "bulletin"`, `issued_at`, `product_id`, `category`, `headline`, and `message`; optional validity/begin/threshold times must be time-zone-qualified. Backend imports of raw NOAA responses use the provider's original JSON format. Files are limited to 8 MiB and 10,000 rows each, with up to five uploaded files and ten combined provider/upload groups in a weather run. File SHA-256 hashes are provenance references, not signatures.
+
+References and attribution: [GFZ data/API and formats](https://kp.gfz.de/en/data), [GFZ JSON semantics](https://kp.gfz.de/app/format/json.txt), [GFZ Kp, CC BY 4.0](https://kp.gfz.de/en/), [NOAA watches, warnings and alerts](https://www.swpc.noaa.gov/products/alerts-watches-and-warnings). GFZ metadata is retained with imported observations; Apsis normalizes times and selects observations for analysis.
 
 ## Observation and regional access
 
