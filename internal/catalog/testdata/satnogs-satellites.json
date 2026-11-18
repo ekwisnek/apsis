@@ -1,0 +1,5 @@
+[
+  {"sat_id":"TEST-0000-0000-0000-0001","norad_cat_id":25544,"norad_follow_id":null,"name":"CI satellite metadata","names":"CI alternate name","status":"in orbit","operator":"Synthetic mission operator","countries":"US","website":"https://example.invalid/mission","citation":"https://example.invalid/satellite-source","updated":"2026-11-13T00:00:00Z","telemetries":[{"decoder":"synthetic"}]},
+  {"sat_id":"TEST-0000-0000-0000-0002","norad_cat_id":null,"norad_follow_id":25544,"name":"FOLLOW ID ONLY","status":"future","citation":"Synthetic propagation reference"},
+  {"sat_id":"OTHR-0000-0000-0000-0003","norad_cat_id":900,"name":"OTHER OBJECT","status":"in orbit","citation":"Synthetic second identity"}
+]

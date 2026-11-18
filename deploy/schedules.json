@@ -104,6 +104,14 @@
     {
       "provider": "noaa-alerts",
       "interval": "30m"
+    },
+    {
+      "provider": "satnogs-satellites",
+      "interval": "24h"
+    },
+    {
+      "provider": "satnogs-transmitters",
+      "interval": "24h"
     }
   ]
 }

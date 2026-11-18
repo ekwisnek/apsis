@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS pull_runs (
 );
 CREATE INDEX IF NOT EXISTS pull_provider_history ON pull_runs(provider,id DESC);
 ALTER TABLE enrichment_imports DROP CONSTRAINT IF EXISTS enrichment_imports_kind_check;
-ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts'));
+ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters'));
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS omm_import_id bigint REFERENCES imports(id);
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS pull_import_history ON pull_runs(import_id,id DESC);
@@ -251,3 +251,13 @@ CREATE TABLE IF NOT EXISTS alert_processor_state (
 );
 
 CREATE INDEX IF NOT EXISTS analysis_weather_time ON analysis_rows ((coalesce(data->>'observed_at',data->>'issued_at')),import_id) WHERE data ? 'observed_at' OR data ? 'issued_at';
+
+-- Source-specific adapted SatNOGS dataset, distributed under CC BY-SA 4.0.
+CREATE TABLE IF NOT EXISTS satnogs_records (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ import_id bigint NOT NULL REFERENCES enrichment_imports(id),
+ row_number integer NOT NULL,
+ data jsonb NOT NULL,
+ UNIQUE(import_id,row_number)
+);
+CREATE INDEX IF NOT EXISTS satnogs_record_object ON satnogs_records ((data->>'norad_cat_id'),import_id);

@@ -21,6 +21,8 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
+		{"satnogs-satellites", "satnogs-satellites", "satnogs-db-satellites", satNOGSURL("satnogs-satellites")},
+		{"satnogs-transmitters", "satnogs-transmitters", "satnogs-db-transmitters", satNOGSURL("satnogs-transmitters")},
 		{"supgp-iss", "supgp", "celestrak-supgp-iss-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=ISS-E&FORMAT=csv"},
 		{"supgp-gps", "supgp", "celestrak-supgp-gps-a", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=GPS-A&FORMAT=csv"},
 		{"supgp-starlink", "supgp", "celestrak-supgp-spacex-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=SpaceX-E&FORMAT=csv"},
@@ -140,6 +142,25 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			return result, nil
 		}
 	}
+	if satNOGSProvider(provider.Name) {
+		if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819307,0)").Scan(&acquired); e != nil {
+			return result, e
+		}
+		if !acquired {
+			next := time.Now().Add(time.Minute)
+			result.Outcome, result.Message, result.NextEligible = "deferred", "Another SatNOGS pull is running", &next
+			return result, nil
+		}
+		var paused string
+		e = db.QueryRow(ctx, "SELECT provider FROM schedule_state WHERE halted AND provider IN ('satnogs-satellites','satnogs-transmitters') ORDER BY provider LIMIT 1").Scan(&paused)
+		if e != nil && e != pgx.ErrNoRows {
+			return result, e
+		}
+		if e == nil {
+			result.Outcome, result.Message = "deferred", "SatNOGS pulls paused; investigate and resume "+paused
+			return result, nil
+		}
+	}
 	if provider.Kind == "ll2" {
 		if e = lock.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(72819305,0)").Scan(&acquired); e != nil {
 			return result, e
@@ -192,7 +213,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			if retry != nil && retry.After(next) {
 				next = *retry
 			}
-			if (!backfill || isCelestrakProvider(provider.Name) || provider.Kind == "ll2") && time.Now().Before(next) {
+			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2") && time.Now().Before(next) {
 				result.Outcome = "deferred"
 				result.NextEligible = &next
 				return result, nil

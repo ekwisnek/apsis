@@ -1,0 +1,11 @@
+# Data licenses and attribution
+
+Apsis application code and third-party data have separate licensing concerns. Source references and hashes identify provenance; they are not a blanket grant of rights to every source's contents. The public Sources page and task-specific guides retain provider attribution and usage information.
+
+## SatNOGS DB
+
+SatNOGS DB data is supplied by **SatNOGS contributors / Libre Space Foundation** under **Creative Commons Attribution-ShareAlike 4.0 International**: <https://creativecommons.org/licenses/by-sa/4.0/>. Source: <https://db.satnogs.org/>.
+
+The SatNOGS-specific adapted dataset, Apsis's adaptations of those records, and Apsis-held database rights in that SatNOGS dataset are offered under CC BY-SA 4.0. Apsis selects fields, normalizes numbers and timestamps, and associates records by exact identifiers. Original records, citations, notices and provenance remain retained. Material is provided as-is without warranties; source endorsement is not implied. Redistribution must retain the required notices and modification statements; adaptations of the SatNOGS material must use the same license, without additional legal or effective technological restrictions.
+
+[The SatNOGS guide](docs/satnogs/README.md) documents source terms, attribution carried in UI/API/downloads/raw manifests, and dataset boundaries. See [the legal code](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en), including its database-rights provisions, before distributing a future fused database. These notices do not relicense other providers' individual contents or Apsis application code.

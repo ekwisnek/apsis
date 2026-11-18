@@ -20,7 +20,7 @@ import (
 )
 
 func analysisKind(kind string) bool {
-	return kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
+	return isSatNOGS(kind) || kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
 }
 func parseAnalysisTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
@@ -47,6 +47,9 @@ func readAnalysis(r io.Reader, kind string, visit func(map[string]any) error) er
 			return fmt.Errorf("analysis snapshot exceeds one million rows")
 		}
 		return visit(row)
+	}
+	if isSatNOGS(kind) {
+		return readSatNOGS(r, kind, emit)
 	}
 	if kind == "noaa-kp" {
 		return readNOAAKp(r, emit)
@@ -259,7 +262,11 @@ func ImportAnalysis(ctx context.Context, db *pgxpool.Pool, path, kind, source st
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO analysis_rows(import_id,row_number,data) VALUES($1,$2,$3)", result.ID, result.Records+1, payload)
+		if isSatNOGS(kind) {
+			_, err = tx.Exec(ctx, "INSERT INTO satnogs_records(import_id,row_number,data) VALUES($1,$2,$3)", result.ID, result.Records+1, payload)
+		} else {
+			_, err = tx.Exec(ctx, "INSERT INTO analysis_rows(import_id,row_number,data) VALUES($1,$2,$3)", result.ID, result.Records+1, payload)
+		}
 		if err == nil {
 			result.Records++
 		}
