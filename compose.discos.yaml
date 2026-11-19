@@ -1,0 +1,7 @@
+services:
+  app:
+    environment:
+      ESA_DISCOS_TOKEN: "${ESA_DISCOS_TOKEN:?Set ESA_DISCOS_TOKEN in .env for DISCOS ingestion}"
+      APSIS_DISCOS_CONFIG_FILE: /etc/apsis/discos.json
+    volumes:
+      - ./deploy/discos.json:/etc/apsis/discos.json:ro

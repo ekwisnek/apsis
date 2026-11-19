@@ -25,6 +25,8 @@ func PolicyMinimum(provider string) time.Duration {
 		return 2 * time.Hour
 	}
 	switch provider {
+	case "discos-objects":
+		return 24 * time.Hour // Conservative metadata policy; API quotas are supplied in response headers.
 	case "satnogs-satellites", "satnogs-transmitters":
 		return 24 * time.Hour // Conservative metadata polling policy, not a published SatNOGS quota.
 	case "launches-upcoming", "launches-recent":
@@ -185,6 +187,23 @@ func RunDue(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig, now time.Ti
 	return nil
 }
 func StartScheduler(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig) {
+	// A paced multi-page DISCOS collection can take many minutes. Give it a
+	// separate loop so it cannot hold up weather, orbital or other due pulls.
+	regular := c
+	regular.Tasks = nil
+	for _, task := range c.Tasks {
+		if task.Provider == "discos-objects" {
+			discos := c
+			discos.Tasks = []ScheduleTask{task}
+			startScheduleLoop(ctx, db, discos)
+		} else {
+			regular.Tasks = append(regular.Tasks, task)
+		}
+	}
+	startScheduleLoop(ctx, db, regular)
+}
+
+func startScheduleLoop(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig) {
 	if len(c.Tasks) == 0 {
 		return
 	}

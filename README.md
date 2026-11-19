@@ -62,6 +62,8 @@ Change deployment JSON, then recreate the application using the deployment comma
 
 See [operational diagnostics](docs/operations/README.md) for structured ingestion logs, provider-filtered pull history and bounded HTTP error previews.
 
+Optional [ESA DISCOS enrichment](docs/discos/README.md) uses a separate deployment overlay for the account token; original data stays private and object details show attributed derived physical bands.
+
 Raw responses are archived in Git-ignored `data/raw/`; PostgreSQL retains normalized source observations and orbital history. Back up both the database and any raw captures you need to preserve. Default raw retention is 30 days for accepted captures and 14 days for rejected captures, with protected baselines and daily cleanup. See [retention and cleanup](docs/retention/README.md).
 
 `docker compose down` stops the deployment while retaining the database volume. Avoid `down -v` unless you intend to delete that database.

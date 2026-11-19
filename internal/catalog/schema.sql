@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS pull_runs (
 );
 CREATE INDEX IF NOT EXISTS pull_provider_history ON pull_runs(provider,id DESC);
 ALTER TABLE enrichment_imports DROP CONSTRAINT IF EXISTS enrichment_imports_kind_check;
-ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters'));
+ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters','discos'));
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS omm_import_id bigint REFERENCES imports(id);
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS pull_import_history ON pull_runs(import_id,id DESC);
@@ -271,3 +271,18 @@ ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS diagnostics jsonb NOT NULL DEFAUL
 ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS last_outcome text NOT NULL DEFAULT '';
 ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS last_reason text NOT NULL DEFAULT '';
 ALTER TABLE schedule_state ADD COLUMN IF NOT EXISTS blocked_by text NOT NULL DEFAULT '';
+
+-- Private source material: never join this table into public enrichment/fusion.
+CREATE TABLE IF NOT EXISTS discos_records (
+ import_id bigint NOT NULL REFERENCES enrichment_imports(id),
+ discos_id text NOT NULL,
+ norad_id bigint,
+ designator text NOT NULL,
+ properties jsonb NOT NULL,
+ PRIMARY KEY(import_id,discos_id)
+);
+CREATE INDEX IF NOT EXISTS discos_object_lookup ON discos_records(norad_id,import_id);
+CREATE TABLE IF NOT EXISTS discos_request_state (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ next_eligible timestamptz NOT NULL
+);

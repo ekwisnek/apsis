@@ -112,6 +112,10 @@
     {
       "provider": "satnogs-transmitters",
       "interval": "24h"
+    },
+    {
+      "provider": "discos-objects",
+      "interval": "168h"
     }
   ]
 }

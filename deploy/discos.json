@@ -1,0 +1,5 @@
+{
+  "request_interval": "2s",
+  "max_wait": "60s",
+  "max_pages": 2000
+}

@@ -1,0 +1,9 @@
+{
+  "data": [
+    {"id":"900001","type":"object","attributes":{"satno":25544,"cosparId":"1998-067A","name":"SYNTHETIC PRIVATE ORIGINAL","objectClass":"Payload","mass":1234.567,"shape":"Synthetic shape","width":2.345,"height":3.456,"depth":null,"diameter":null,"span":12.345}},
+    {"id":"900002","type":"object","attributes":{"satno":25544,"cosparId":"2026-999Z","name":"SYNTHETIC CONFLICT","mass":5,"width":0.2}},
+    {"id":"900003","type":"object","attributes":{"satno":null,"cosparId":"","mass":null,"span":null}}
+  ],
+  "links":{"next":null},
+  "meta":{"pagination":{"totalPages":1,"currentPage":1,"pageSize":100}}
+}

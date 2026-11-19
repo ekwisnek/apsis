@@ -1,3 +1,5 @@
+import {renderDISCOS} from './discos';
+import type {DISCOSSummary} from './discos';
 import './satnogs.css';
 import {setupMonitoring} from './monitoring';
 import {setupSavedLocations} from './saved-locations';
@@ -140,8 +142,8 @@ async function select(index:number){
  ageHelpPinned=false;
  selected=index;points[index].pixelSize=9;points[index].outlineColor=Color.WHITE;points[index].outlineWidth=2;histories=[];observations=[];
  const token=++selectionToken,r=catalog[index];
- el('details').innerHTML=`<span class="tag">NORAD ${r.id}</span><h2>${escape(r.omm.OBJECT_NAME)}</h2><p class="designation">${escape(r.omm.OBJECT_ID)}</p><div class="object-analysis-actions"><button id="analyze-object" class="subtle-button" type="button">Analyze object</button><button id="analyze-object-passes" class="subtle-button" type="button">Find passes</button></div><p id="selection-filtered" class="hint"></p><div class="age"><div class="age-label"><span>Element-set age at simulation time</span><span class="age-help"><button id="age-info" type="button" aria-label="About element-set age" aria-describedby="age-tooltip" aria-expanded="false">i</button><span id="age-tooltip" class="age-tooltip" role="tooltip" hidden>Displayed age uses simulation time. Freshness uses current UTC, including during historical playback.<br><br>Fresh: ≤${settings.fresh_hours} hours. Aging: ≤${settings.stale_hours} hours. Stale: older. Future epochs are reported separately. These age indicators do not guarantee positional accuracy.<small id="freshness"></small></span></span></div><strong id="age"></strong></div><p id="history-mode" class="hint"></p><p id="propagation-status" role="status" class="hint"></p><section id="enrichment" aria-live="polite"><p class="hint">Loading enrichment…</p></section><section id="satnogs" aria-live="polite"></section><details class="inspector-disclosure"><summary>Orbital elements</summary><dl id="orbital-fields"></dl></details><details class="inspector-disclosure"><summary>Orbital history & sources</summary><button id="analyze-history" class="subtle-button" type="button">Open full history</button><button id="return-latest" class="subtle-button" hidden>Return to latest elements</button><div id="history-timeline"></div><div id="history" aria-live="polite">Loading provenance…</div></details>`;
- orbitalFields();list();void loadEnrichment(r.id,token);void loadSatNOGS(r.id,token);
+ el('details').innerHTML=`<span class="tag">NORAD ${r.id}</span><h2>${escape(r.omm.OBJECT_NAME)}</h2><p class="designation">${escape(r.omm.OBJECT_ID)}</p><div class="object-analysis-actions"><button id="analyze-object" class="subtle-button" type="button">Analyze object</button><button id="analyze-object-passes" class="subtle-button" type="button">Find passes</button></div><p id="selection-filtered" class="hint"></p><div class="age"><div class="age-label"><span>Element-set age at simulation time</span><span class="age-help"><button id="age-info" type="button" aria-label="About element-set age" aria-describedby="age-tooltip" aria-expanded="false">i</button><span id="age-tooltip" class="age-tooltip" role="tooltip" hidden>Displayed age uses simulation time. Freshness uses current UTC, including during historical playback.<br><br>Fresh: ≤${settings.fresh_hours} hours. Aging: ≤${settings.stale_hours} hours. Stale: older. Future epochs are reported separately. These age indicators do not guarantee positional accuracy.<small id="freshness"></small></span></span></div><strong id="age"></strong></div><p id="history-mode" class="hint"></p><p id="propagation-status" role="status" class="hint"></p><section id="enrichment" aria-live="polite"><p class="hint">Loading enrichment…</p></section><section id="satnogs" aria-live="polite"></section><section id="discos" aria-live="polite"></section><details class="inspector-disclosure"><summary>Orbital elements</summary><dl id="orbital-fields"></dl></details><details class="inspector-disclosure"><summary>Orbital history & sources</summary><button id="analyze-history" class="subtle-button" type="button">Open full history</button><button id="return-latest" class="subtle-button" hidden>Return to latest elements</button><div id="history-timeline"></div><div id="history" aria-live="polite">Loading provenance…</div></details>`;
+ orbitalFields();list();void loadEnrichment(r.id,token);void loadSatNOGS(r.id,token);void loadDISCOS(r.id,token);
  try{
   const response=await fetch(`/api/objects/${r.id}/history`);if(!response.ok)throw new Error('History unavailable');
   const history:History[]=await response.json();if(selectionToken!==token)return;histories=history;el('history-timeline').innerHTML=renderTimeline(history,historyMetric);
@@ -159,6 +161,13 @@ async function showOnGlobe(id:number,time?:number,element?:number,captured?:Hist
   histories.push(frozen);chooseHistory(frozen.element_id);if(time!==undefined)setTime(time);el('details').querySelector('h2')!.textContent=frozen.omm.OBJECT_NAME;el('details').querySelector('.designation')!.textContent=frozen.omm.OBJECT_ID??'—';el('history-timeline').innerHTML=renderTimeline(histories,historyMetric,frozen.element_id);
  }else if(element!==undefined)chooseHistory(element);else if(time!==undefined){pause(true);setTime(time)}
  focusRequested=index;tick();
+}
+async function loadDISCOS(id:number,token:number){
+ try{
+  const response=await fetch(`/api/objects/${id}/discos`);if(!response.ok)throw new Error('DISCOS context unavailable');
+  const data=await response.json() as DISCOSSummary;if(selectionToken!==token)return;
+  el('discos').innerHTML=renderDISCOS(data);
+ }catch{if(selectionToken===token)el('discos').innerHTML='<p class="hint">ESA DISCOS context could not be loaded. Select the object again to retry.</p>'}
 }
 async function loadSatNOGS(id:number,token:number){
  try{
