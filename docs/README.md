@@ -12,6 +12,7 @@ Start with the [project README](../README.md) for an overview, deployment, opera
 | Use history, passes and change digests | [Analysis workflows](analysis/README.md) |
 | Understand SSA tools, source formats and limitations | [Earth-centric SSA](earth-ssa/README.md) |
 | Inspect satellite and radio metadata with source licensing | [SatNOGS enrichment](satnogs/README.md) |
+| Configure private ESA data ingestion and derived physical context | [DISCOS enrichment](discos/README.md) |
 | Compare retained GP and supplemental solutions | [GP–SupGP comparisons](supgp/README.md) |
 | Inspect upcoming/recent launches and schedule changes | [Launch tracking](launch-tracking/README.md) |
 | Capture, export and reproduce investigation evidence | [Portable investigations](investigations/README.md) |

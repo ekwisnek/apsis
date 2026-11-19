@@ -44,6 +44,9 @@ func ingestionTrigger(ctx context.Context) string {
 	return "manual"
 }
 func providerFamily(provider Provider) string {
+	if provider.Kind == "discos" {
+		return "esa-discos"
+	}
 	if isCelestrakProvider(provider.Name) {
 		return "celestrak"
 	}
@@ -61,6 +64,7 @@ var publicQueryKeys = map[string]bool{
 	"format": true, "group": true, "source": true, "name": true, "special": true, "catnr": true, "intdes": true, "file": true,
 	"start": true, "end": true, "index": true, "status": true, "mode": true, "limit": true, "ordering": true,
 	"include_suborbital": true, "hide_recent_previous": true,
+	"page[size]": true, "page[number]": true, "sort": true,
 }
 
 func diagnosticURL(raw string) string {

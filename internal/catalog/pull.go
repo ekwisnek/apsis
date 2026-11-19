@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,7 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
+		{"discos-objects", "discos", "esa-discos-objects-v2", discosURL},
 		{"satnogs-satellites", "satnogs-satellites", "satnogs-db-satellites", satNOGSURL("satnogs-satellites")},
 		{"satnogs-transmitters", "satnogs-transmitters", "satnogs-db-transmitters", satNOGSURL("satnogs-transmitters")},
 		{"supgp-iss", "supgp", "celestrak-supgp-iss-e", "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?SOURCE=ISS-E&FORMAT=csv"},
@@ -128,6 +130,17 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}()
 	result.Provider = provider.Name
 	result.ImportKind = provider.Kind
+	var discos discosConfig
+	if provider.Kind == "discos" {
+		if strings.TrimSpace(os.Getenv("ESA_DISCOS_TOKEN")) == "" {
+			result.Outcome, result.Reason, result.Message = "deferred", "not_configured", "DISCOS token is not configured; no request attempted"
+			return result, nil
+		}
+		discos, err = loadDiscosConfig()
+		if err != nil {
+			return result, err
+		}
+	}
 	// Keep a transaction-level provider lock across download/import, without
 	// holding the import transaction open over the network. Run records persist
 	// independently, including failed attempts.
@@ -239,7 +252,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			if retry != nil && retry.After(next) {
 				next = *retry
 			}
-			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2") && time.Now().Before(next) {
+			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2" || provider.Kind == "discos") && time.Now().Before(next) {
 				result.Reason = "request_floor"
 				if retry != nil && retry.After(previous.Add(floor)) {
 					result.Reason = "retry_after"
@@ -249,6 +262,16 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 				result.NextEligible = &next
 				return result, nil
 			}
+		}
+	}
+	if provider.Kind == "discos" {
+		next, budgetErr := discosNext(ctx, db)
+		if budgetErr != nil {
+			return result, budgetErr
+		}
+		if time.Until(next) > discos.Wait {
+			result.Outcome, result.Reason, result.NextEligible = "deferred", "rate_limit", &next
+			return result, nil
 		}
 	}
 	if e = db.QueryRow(ctx, "INSERT INTO pull_runs(provider,source_url,family) VALUES($1,$2,$3) RETURNING id", provider.Name, diagnosticURL(provider.URL), result.Family).Scan(&result.RunID); e != nil {
@@ -315,17 +338,22 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}
 	req.Header.Set("User-Agent", "Apsis/0.1 (explicit catalog pull)")
 	needRaw := root != "" && existing == ""
-	if etag != "" && !needRaw {
+	if etag != "" && !needRaw && provider.Kind != "discos" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	if lastModified != "" && !needRaw {
+	if lastModified != "" && !needRaw && provider.Kind != "discos" {
 		req.Header.Set("If-Modified-Since", lastModified)
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	result.Reason = "transport_error"
-	response, e := client.Do(req)
+	var response *http.Response
+	if provider.Kind == "discos" {
+		response, e = doDiscosRequest(ctx, db, client, req, discos)
+	} else {
+		response, e = client.Do(req)
+	}
 	if e != nil {
 		return result, fmt.Errorf("download %s: %w", provider.Name, e)
 	}
@@ -336,6 +364,9 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	result.HTTPStatus = response.StatusCode
 	result.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 	if response.StatusCode == http.StatusNotModified {
+		if provider.Kind == "discos" {
+			return result, fmt.Errorf("DISCOS returned 304 for an unconditional collection request")
+		}
 		if previousID == 0 || needRaw {
 			return result, fmt.Errorf("provider returned 304 without a previous successful import")
 		}
@@ -361,6 +392,21 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		captured := responseDiagnostics(response, provider.URL, client, true)
 		diagnostics = &captured
 		return result, fmt.Errorf("provider returned HTTP %d; catalog unchanged", response.StatusCode)
+	}
+	if provider.Kind == "discos" {
+		result.Reason = "validation_error"
+		raw, failedDiagnostics, collectionErr := collectDiscos(ctx, db, client, response, provider.URL, discos, &result)
+		if failedDiagnostics != nil {
+			diagnostics = failedDiagnostics
+		}
+		if collectionErr != nil {
+			return result, collectionErr
+		}
+		response.Body = discosArchiveBody(raw)
+		defer response.Body.Close()
+		response.ContentLength = int64(len(raw))
+		// A validator for page one cannot validate a collection of pages.
+		etag, lastModified = "", ""
 	}
 	if response.ContentLength > maxSnapshotBytes {
 		result.Reason = "response_too_large"

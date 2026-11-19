@@ -52,6 +52,11 @@ for (const [kind, body] of [
 for (const kind of ['satnogs-satellites','satnogs-transmitters']) {
  run(['import','--kind',kind,'--file',`internal/catalog/testdata/${kind}.json`,'--source',`ci-${kind}`]);
 }
+// Hand-authored synthetic DISCOS data only; never use account-owned responses in CI.
+const discosPage=fs.readFileSync(path.join(root,'internal/catalog/testdata/discos-page.json'));
+const discosFile=path.join(fixtureDir,'discos-private.json');
+fs.writeFileSync(discosFile,JSON.stringify({format:'apsis-private-discos-pages-v1',pages:[discosPage.toString('base64')]}),{mode:0o600});
+run(['import','--kind','discos','--file',discosFile,'--source','ci-discos']);
 const server = spawn(binary, ['serve', '--addr', `127.0.0.1:${port}`], {env, cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
 const log = fs.createWriteStream(path.join(root, 'test-results/e2e-server.log'), {flags: 'w'});
 server.stdout.pipe(log); server.stderr.pipe(log, {end: false});

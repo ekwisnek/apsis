@@ -2,6 +2,10 @@
 
 Apsis application code and third-party data have separate licensing concerns. Source references and hashes identify provenance; they are not a blanket grant of rights to every source's contents. The public Sources page and task-specific guides retain provider attribution and usage information.
 
+## ESA DISCOS
+
+DISCOS access is governed by ESA's service terms and the registered account owner's applicable conditions, including private accounts and peaceful use. Apsis keeps original responses and exact properties private, outside public enrichment and investigation exports. The separate derived physical bands carry ESA's required source acknowledgment in the API, object details and Sources page. Apsis does not apply an open-data license to DISCOS. See [DISCOS boundaries and attribution](docs/discos/README.md).
+
 ## SatNOGS DB
 
 SatNOGS DB data is supplied by **SatNOGS contributors / Libre Space Foundation** under **Creative Commons Attribution-ShareAlike 4.0 International**: <https://creativecommons.org/licenses/by-sa/4.0/>. Source: <https://db.satnogs.org/>.

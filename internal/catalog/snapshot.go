@@ -19,7 +19,9 @@ import (
 
 // A manifest describes exact response bytes, not a reconstruction from database
 // rows. Each capture has a sidecar; identical payloads share a content-addressed file.
+// DISCOS explicitly wraps exact page bytes in a private multi-response archive.
 type Snapshot struct {
+	Distribution string           `json:"distribution,omitempty"`
 	Attribution  *DataAttribution `json:"attribution,omitempty"`
 	Version      int              `json:"version"`
 	ExpiredAt    *time.Time       `json:"expired_at,omitempty"`
@@ -48,6 +50,8 @@ var snapshotDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func snapshotExtension(kind string) string {
 	switch kind {
+	case "discos":
+		return ".json"
 	case "omm-json":
 		return ".json"
 	case "omm":
@@ -121,6 +125,15 @@ func SaveSnapshot(root, rawPath string, metadata Snapshot) (string, error) {
 	if err = os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
+	if metadata.Kind == "discos" {
+		if err = os.Chmod(dir, 0700); err != nil {
+			return "", err
+		}
+		metadata.Distribution = "private-source-material-no-redistribution"
+		a := DISCOSAttribution()
+		a.Changes = "Private archive wrapper preserves each paginated HTTP response as base64-encoded exact bytes. Not for redistribution."
+		metadata.Attribution = &a
+	}
 	if isSatNOGS(metadata.Kind) {
 		a := SatNOGSAttribution()
 		metadata.Attribution = &a
@@ -159,7 +172,11 @@ func SaveSnapshot(root, rawPath string, metadata Snapshot) (string, error) {
 			out.Close()
 			return "", e
 		}
-		if e = out.Chmod(0644); e != nil {
+		mode := os.FileMode(0644)
+		if metadata.Kind == "discos" {
+			mode = 0600
+		}
+		if e = out.Chmod(mode); e != nil {
 			out.Close()
 			return "", e
 		}
@@ -276,6 +293,9 @@ func findSnapshot(root, provider, digest string) (string, error) {
 // ImportSnapshot never contacts a provider. JSON arrays are converted in a
 // temporary directory; the archived bytes and their network hash stay unchanged.
 func ImportSnapshot(ctx context.Context, db *pgxpool.Pool, path, kind, source string, observed time.Time) (ImportResult, error) {
+	if kind == "discos" {
+		return ImportDISCOS(ctx, db, path, source, observed)
+	}
 	if analysisKind(kind) {
 		return ImportAnalysis(ctx, db, path, kind, source, observed)
 	}

@@ -20,3 +20,5 @@ This lists core endpoints. Feature-specific APIs are documented in the [task gui
 - `GET /api/ssa-data?kind=weather&from=YYYY-MM-DD&to=YYYY-MM-DD`: retained multi-source weather observations and NOAA bulletins over at most 366 inclusive UTC days. See [selection, provenance and limits](../earth-ssa/README.md).
 
 - `GET /api/objects/{id}/satnogs` (or `?download=1`): public retained satellite/transmitter metadata with portable CC BY-SA 4.0 attribution. See [SatNOGS API and limits](../satnogs/README.md#public-api-and-downloads).
+
+- `GET /api/objects/{id}/discos`: attributed Apsis-derived mass/size bands only; no original records, exact properties or download mode. See [DISCOS boundaries and methodology](../discos/README.md#derived-api-and-object-details).

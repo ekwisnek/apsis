@@ -32,6 +32,22 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 	registerInvestigationRoutes(mux, db, settings)
 	registerLocationRoutes(mux, db)
 	registerAlertRoutes(mux, db)
+	mux.HandleFunc("GET /api/objects/{id}/discos", func(w http.ResponseWriter, r *http.Request) {
+		id, e := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if e != nil || id < 1 || id > 999999999 {
+			http.Error(w, "invalid NORAD catalog ID", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		data, e := catalog.DISCOSObjectSummary(ctx, db, id)
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		// Explicit derived-data DTO, including attribution. No raw/download mode.
+		write(w, data)
+	})
 	mux.HandleFunc("GET /api/filter-labels", func(w http.ResponseWriter, r *http.Request) {
 		names, err := catalog.Dictionary(r.Context(), db)
 		if err != nil {
