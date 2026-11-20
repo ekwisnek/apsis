@@ -28,6 +28,8 @@ The supplied v2 specification documents a maximum page size of **100**, but no f
 
 The server's `X-RateLimit-Remaining`, `X-RateLimit-Reset` (Unix seconds), and `Retry-After` extend the request budget stored in PostgreSQL. If a zero/exhausted budget lacks a usable reset or retry time, Apsis conservatively waits an hour. The persisted budget, provider locks and collection floor apply across restarts and overlapping replicas. A wait exceeding `max_wait` stops the collection; an HTTP or validation failure pauses the source under the existing ingestion policy. There is no rapid retry loop. Resume does not erase the request budget or bypass safety floors.
 
+Every page uses the documented JSON:API sparse fieldset `fields[object]=cosparId,satno,mass,width,height,depth,diameter,span`. Object resource IDs/types remain available under JSON:API. Apsis does not request names, shapes, relationships or other unused properties. The first live full-record collection exceeded the 90 MiB raw collection bound; selecting only the fields required for identity checks and physical bands reduces response size without raising that limit. Page size, sort and fieldset are preserved when a next link omits them; links cannot broaden the fieldset. Individual pages remain capped at 4 MiB, and composed/base64 archives at the existing 128 MiB snapshot limit. Size failures report `response_too_large`.
+
 ```sh
 docker compose exec app apsis pull-status --provider discos-objects
 docker compose exec app apsis schedule-status

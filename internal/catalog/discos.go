@@ -19,7 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const discosURL = "https://discosweb.esoc.esa.int/api/objects?page%5Bsize%5D=100&page%5Bnumber%5D=1&sort=id"
+const discosObjectFields = "cosparId,satno,mass,width,height,depth,diameter,span"
+const discosURL = "https://discosweb.esoc.esa.int/api/objects?page%5Bsize%5D=100&page%5Bnumber%5D=1&sort=id&fields%5Bobject%5D=" + discosObjectFields
 const discosArchiveFormat = "apsis-private-discos-pages-v1"
 
 func DISCOSAttribution() DataAttribution {
@@ -235,8 +236,11 @@ func discosNextURL(current string, page discosPage) (string, error) {
 	if e != nil {
 		return "", fmt.Errorf("invalid DISCOS pagination query")
 	}
-	for key := range q {
-		if key != "page[number]" && key != "page[size]" && key != "sort" {
+	for key, values := range q {
+		if len(values) != 1 {
+			return "", fmt.Errorf("duplicate DISCOS pagination parameter")
+		}
+		if key != "page[number]" && key != "page[size]" && key != "sort" && key != "fields[object]" {
 			return "", fmt.Errorf("unexpected DISCOS pagination parameter")
 		}
 	}
@@ -244,13 +248,17 @@ func discosNextURL(current string, page discosPage) (string, error) {
 	if e != nil || number != previous+1 {
 		return "", fmt.Errorf("nonsequential DISCOS page")
 	}
-	// Some JSON:API next links omit the original page size/sort. Restore our
+	// Some JSON:API next links omit the original page size/sort/fieldset. Restore our
 	// immutable collection parameters, rejecting attempts to change them.
 	if q.Get("page[size]") != "" && q.Get("page[size]") != "100" || q.Get("sort") != "" && q.Get("sort") != "id" {
 		return "", fmt.Errorf("DISCOS collection parameters changed")
 	}
+	if fields, present := q["fields[object]"]; present && fields[0] != discosObjectFields {
+		return "", fmt.Errorf("DISCOS sparse fieldset changed during pagination")
+	}
 	q.Set("page[size]", "100")
 	q.Set("sort", "id")
+	q.Set("fields[object]", discosObjectFields)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
@@ -268,6 +276,7 @@ func collectDiscos(ctx context.Context, db *pgxpool.Pool, client *http.Client, f
 		}
 		total += len(raw)
 		if len(raw) > 4<<20 || total > 90<<20 {
+			result.Reason = "response_too_large"
 			return nil, nil, fmt.Errorf("DISCOS collection exceeds archive bounds")
 		}
 		result.Reason = "validation_error"
