@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS imports (
     record_count integer NOT NULL DEFAULT 0,
     UNIQUE(source, sha256)
 );
+ALTER TABLE imports ADD COLUMN IF NOT EXISTS historical boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS objects (
     norad_id bigint PRIMARY KEY
 );
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS elements (
     sha256 text NOT NULL,
     UNIQUE(norad_id, sha256)
 );
+ALTER TABLE elements ADD COLUMN IF NOT EXISTS historical_only boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS elements_latest ON elements(norad_id, epoch DESC, id DESC);
 CREATE TABLE IF NOT EXISTS import_elements (
     import_id bigint NOT NULL REFERENCES imports(id),
@@ -65,7 +67,7 @@ CREATE TABLE IF NOT EXISTS pull_runs (
 );
 CREATE INDEX IF NOT EXISTS pull_provider_history ON pull_runs(provider,id DESC);
 ALTER TABLE enrichment_imports DROP CONSTRAINT IF EXISTS enrichment_imports_kind_check;
-ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters','discos'));
+ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters','discos','space-track-tip'));
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS omm_import_id bigint REFERENCES imports(id);
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS pull_import_history ON pull_runs(import_id,id DESC);
@@ -235,6 +237,7 @@ CREATE INDEX IF NOT EXISTS alert_source_family ON alert_source_events(family,id)
 CREATE OR REPLACE FUNCTION enqueue_alert_source() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_TABLE_NAME='imports' THEN
+  IF NEW.historical THEN RETURN NEW; END IF;
   INSERT INTO alert_source_events(family,import_id,source,sha256,imported_at) VALUES('omm',NEW.id,NEW.source,NEW.sha256,NEW.imported_at) ON CONFLICT DO NOTHING;
  ELSIF NEW.kind='socrates' THEN
   INSERT INTO alert_source_events(family,import_id,source,sha256,imported_at) VALUES('socrates',NEW.id,NEW.source,NEW.sha256,NEW.imported_at) ON CONFLICT DO NOTHING;

@@ -50,7 +50,7 @@ var snapshotDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func snapshotExtension(kind string) string {
 	switch kind {
-	case "discos":
+	case "discos", spaceTrackTIPKind:
 		return ".json"
 	case "omm-json":
 		return ".json"
@@ -133,6 +133,14 @@ func SaveSnapshot(root, rawPath string, metadata Snapshot) (string, error) {
 		a := DISCOSAttribution()
 		a.Changes = "Private archive wrapper preserves each paginated HTTP response as base64-encoded exact bytes. Not for redistribution."
 		metadata.Attribution = &a
+	}
+	if isSpaceTrackProvider(metadata.Provider) {
+		metadata.Attribution = &DataAttribution{
+			Title: "Space-Track.org basic SSA data", Creator: spaceTrackAttribution,
+			SourceURL: spaceTrackOrigin, LicenseURL: spaceTrackOrigin + "/documentation#odr",
+			Notice:  "USSPACECOM permits redistribution of basic SSA data with appropriate citation.",
+			Changes: "Source response archived unchanged.",
+		}
 	}
 	if isSatNOGS(metadata.Kind) {
 		a := SatNOGSAttribution()
@@ -306,7 +314,7 @@ func ImportSnapshot(ctx context.Context, db *pgxpool.Pool, path, kind, source st
 		}
 		defer os.RemoveAll(dir)
 		converted := filepath.Join(dir, "omm.ndjson")
-		if err = convertOMMArray(path, converted); err != nil {
+		if err = convertOMMArray(path, converted, source); err != nil {
 			return ImportResult{}, err
 		}
 		return Import(ctx, db, converted, source)

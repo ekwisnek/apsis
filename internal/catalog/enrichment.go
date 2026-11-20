@@ -96,6 +96,13 @@ func parseEnrichment(kind string, raw map[string]string) (EnrichmentRow, error) 
 		for field, column := range map[string]string{"name": "OBJECT_NAME", "international_designator": "OBJECT_ID", "owner": "OWNER", "launch_date": "LAUNCH_DATE", "launch_site": "LAUNCH_SITE", "decay_date": "DECAY_DATE"} {
 			put(field, raw[column])
 		}
+		// Space-Track's SATCAT uses legacy column names for these facts.
+		for field, column := range map[string]string{"owner": "COUNTRY", "launch_date": "LAUNCH", "launch_site": "SITE", "decay_date": "DECAY"} {
+			if row.Fields[field] == "" {
+				put(field, raw[column])
+			}
+		}
+
 		types := map[string]string{"PAY": "Payload", "PAYLOAD": "Payload", "R/B": "Rocket body", "ROCKET BODY": "Rocket body", "DEB": "Debris", "DEBRIS": "Debris", "UNK": "Unknown"}
 		code := available(raw["OBJECT_TYPE"])
 		if value, ok := types[code]; ok {
@@ -397,7 +404,7 @@ func Enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly 
 	return enrichment(ctx, db, target, reviewOnly, false, nil)
 }
 func enrichment(ctx context.Context, db *pgxpool.Pool, target int64, reviewOnly, lifecycleOnly bool, visit func(*EnrichmentObservation) bool) ([]EnrichmentObservation, error) {
-	identityRows, err := db.Query(ctx, `SELECT DISTINCT ON(norad_id) norad_id,coalesce(payload->>'OBJECT_ID','') FROM elements ORDER BY norad_id,epoch DESC,id DESC`)
+	identityRows, err := db.Query(ctx, `SELECT DISTINCT ON(norad_id) norad_id,coalesce(payload->>'OBJECT_ID','') FROM elements WHERE NOT historical_only ORDER BY norad_id,epoch DESC,id DESC`)
 	if err != nil {
 		return nil, err
 	}

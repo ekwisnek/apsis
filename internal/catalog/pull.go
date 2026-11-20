@@ -22,6 +22,9 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
+		{spaceTrackTIPKind, spaceTrackTIPKind, spaceTrackTIPSource, spaceTrackTIPURL},
+		{spaceTrackGP, "omm-json", spaceTrackGPSource, spaceTrackQuery + "gp/DECAY_DATE/null-val/EPOCH/%3Enow-10/format/json/emptyresult/show"},
+		{spaceTrackSATCAT, "satcat", "usspacecom-space-track-satcat", spaceTrackQuery + "satcat/CURRENT/Y/NORAD_CAT_ID/%3E0/format/csv"},
 		{"discos-objects", "discos", "esa-discos-objects-v2", discosURL},
 		{"satnogs-satellites", "satnogs-satellites", "satnogs-db-satellites", satNOGSURL("satnogs-satellites")},
 		{"satnogs-transmitters", "satnogs-transmitters", "satnogs-db-transmitters", satNOGSURL("satnogs-transmitters")},
@@ -130,6 +133,16 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	}()
 	result.Provider = provider.Name
 	result.ImportKind = provider.Kind
+	var spaceTrackUsername, spaceTrackPassword string
+	spaceTrack := isSpaceTrackProvider(provider.Name)
+	if spaceTrack {
+		spaceTrackUsername = strings.TrimSpace(os.Getenv("SPACE_TRACK_USERNAME"))
+		spaceTrackPassword = os.Getenv("SPACE_TRACK_PASSWORD")
+		if spaceTrackUsername == "" || spaceTrackPassword == "" {
+			result.Outcome, result.Reason, result.Message = "deferred", "not_configured", "Space-Track login is not configured; no request attempted"
+			return result, nil
+		}
+	}
 	var discos discosConfig
 	if provider.Kind == "discos" {
 		if strings.TrimSpace(os.Getenv("ESA_DISCOS_TOKEN")) == "" {
@@ -233,6 +246,22 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		result.SnapshotManifest = existing
 		return result, nil
 	}
+	if provider.Name == spaceTrackGPHistory {
+		importedID, recordCount, err := retainedSpaceTrackHistory(ctx, db, diagnosticURL(provider.URL))
+		if err != nil {
+			return result, err
+		}
+		if importedID != 0 {
+			result.Reason, result.Outcome, result.ImportID, result.Records = "history_already_retained", "available", &importedID, recordCount
+			return result, nil
+		}
+	}
+	if now := time.Now(); spaceTrack {
+		if next := spaceTrackWindow(provider.Name, now); next.After(now) {
+			result.Outcome, result.Reason, result.NextEligible = "deferred", "provider_window", &next
+			return result, nil
+		}
+	}
 	if floor := PolicyMinimum(provider.Name); floor > 0 {
 		var halted bool
 		_ = db.QueryRow(ctx, "SELECT halted FROM schedule_state WHERE provider=$1", provider.Name).Scan(&halted)
@@ -252,7 +281,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			if retry != nil && retry.After(next) {
 				next = *retry
 			}
-			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2" || provider.Kind == "discos") && time.Now().Before(next) {
+			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2" || provider.Kind == "discos" || spaceTrack) && time.Now().Before(next) {
 				result.Reason = "request_floor"
 				if retry != nil && retry.After(previous.Add(floor)) {
 					result.Reason = "retry_after"
@@ -351,6 +380,8 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 	var response *http.Response
 	if provider.Kind == "discos" {
 		response, e = doDiscosRequest(ctx, db, client, req, discos)
+	} else if spaceTrack {
+		response, e = doSpaceTrackRequest(client, req, spaceTrackUsername, spaceTrackPassword)
 	} else {
 		response, e = client.Do(req)
 	}
@@ -440,6 +471,14 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 		result.Reason = "response_too_large"
 		return result, fmt.Errorf("snapshot exceeds 128 MiB limit")
 	}
+	// Validate authenticated responses before retaining them. A login or error
+	// page can arrive with HTTP 200 and must not become a source snapshot.
+	if spaceTrack {
+		result.Reason = "validation_error"
+		if err := validateSpaceTrackPayload(path, provider); err != nil {
+			return result, err
+		}
+	}
 	digest = hex.EncodeToString(hash.Sum(nil))
 	observedAt := time.Now().UTC()
 	if modified, e := http.ParseTime(lastModified); e == nil {
@@ -512,7 +551,7 @@ func PullHistoryForProvider(ctx context.Context, db *pgxpool.Pool, provider stri
 	return result, rows.Err()
 }
 
-func convertOMMArray(source, dest string) error {
+func convertOMMArray(source, dest, sourceLabel string) error {
 	input, err := os.Open(source)
 	if err != nil {
 		return err
@@ -535,10 +574,15 @@ func convertOMMArray(source, dest string) error {
 		if err = decoder.Decode(&raw); err != nil {
 			return err
 		}
-		if _, _, _, err = Normalize(raw); err != nil {
+		normalized, _, _, err := Normalize(raw)
+		if err != nil {
 			return err
 		}
-		if err = encoder.Encode(raw); err != nil {
+		var row any = raw
+		if sourceLabel == spaceTrackGPSource || sourceLabel == spaceTrackHistorySource {
+			row = spaceTrackOMM(normalized)
+		}
+		if err = encoder.Encode(row); err != nil {
 			return err
 		}
 		count++
@@ -549,7 +593,7 @@ func convertOMMArray(source, dest string) error {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return fmt.Errorf("unexpected data after OMM array")
 	}
-	if count == 0 {
+	if count == 0 && sourceLabel != spaceTrackHistorySource {
 		return fmt.Errorf("empty OMM array")
 	}
 	return out.Close()

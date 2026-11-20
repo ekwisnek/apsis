@@ -1,0 +1,5 @@
+services:
+  app:
+    environment:
+      SPACE_TRACK_USERNAME: "${SPACE_TRACK_USERNAME:?Set SPACE_TRACK_USERNAME in .env for Space-Track ingestion}"
+      SPACE_TRACK_PASSWORD: "${SPACE_TRACK_PASSWORD:?Set SPACE_TRACK_PASSWORD in .env for Space-Track ingestion}"

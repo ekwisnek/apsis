@@ -114,6 +114,18 @@
       "interval": "24h"
     },
     {
+      "provider": "space-track-gp",
+      "interval": "6h"
+    },
+    {
+      "provider": "space-track-satcat",
+      "interval": "24h"
+    },
+    {
+      "provider": "space-track-tip",
+      "interval": "2h"
+    },
+    {
       "provider": "discos-objects",
       "interval": "168h"
     }

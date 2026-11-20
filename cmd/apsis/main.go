@@ -47,6 +47,8 @@ func run() error {
 	source := flags.String("source", "local", "source provenance label (no URL is fetched)")
 	observationID := flags.Int64("observation", 0, "immutable enrichment observation ID")
 	objectID := flags.Int64("object", 0, "NORAD catalog object for review")
+	historyFrom := flags.String("from", "", "first UTC day for a Space-Track GP history pull")
+	historyThrough := flags.String("through", "", "last UTC day for a Space-Track GP history pull")
 	action := flags.String("action", "", "approve or reject")
 	reviewer := flags.String("reviewer", "", "reviewer attribution")
 	reason := flags.String("reason", "", "evidence supporting the decision")
@@ -197,6 +199,16 @@ func run() error {
 	}
 	if command == "pull" {
 		tasks := []catalog.Provider{}
+		if *provider == "space-track-gp-history" {
+			task, err := catalog.SpaceTrackHistoryProvider(*objectID, *historyFrom, *historyThrough, time.Now())
+			if err != nil {
+				return err
+			}
+			if *backfill {
+				return fmt.Errorf("Space-Track GP history uses an explicit object and date range")
+			}
+			tasks = append(tasks, task)
+		}
 		for _, p := range catalog.Providers() {
 			if p.Name == *provider || *provider == "all" {
 				tasks = append(tasks, p)

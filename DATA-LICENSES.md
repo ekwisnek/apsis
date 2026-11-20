@@ -2,6 +2,10 @@
 
 Apsis application code and third-party data have separate licensing concerns. Source references and hashes identify provenance; they are not a blanket grant of rights to every source's contents. The public Sources page and task-specific guides retain provider attribution and usage information.
 
+## Space-Track basic SSA data
+
+Tracking and Impact Prediction reports, GP, GP history, and SATCAT are credited to U.S. Space Command (USSPACECOM), via Space-Track.org. Apsis reports the provider's estimated time and timing uncertainty and retains snapshot provenance. Space-Track's published redistribution approval for basic SSA data covers TLEs/OMMs, SATCAT, and satellite decay and reentry data with appropriate citation. See [Space-Track sharing policy](https://www.space-track.org/documentation#odr).
+
 ## ESA DISCOS
 
 DISCOS access is governed by ESA's service terms and the registered account owner's applicable conditions, including private accounts and peaceful use. Apsis keeps original responses and exact properties private, outside public enrichment and investigation exports. The separate derived physical bands carry ESA's required source acknowledgment in the API, object details and Sources page. Apsis does not apply an open-data license to DISCOS. See [DISCOS boundaries and attribution](docs/discos/README.md).

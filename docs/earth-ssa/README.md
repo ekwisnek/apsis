@@ -99,11 +99,46 @@ Launch families share the YYYY-NNN portion of recorded designators. Payload, roc
 
 Related-object discovery separates shared recorded launch identifiers from inferred orbital similarity. Similarity uses orbital angular-momentum direction and mean-altitude difference under configurable thresholds; it is not proof of shared origin, ownership or mission.
 
-Sources & briefing compares confirmed source facts while retaining unresolved/rejected associations. Conflicts are preserved rather than resolved by majority vote. Its briefing is deterministic, not an LLM response. A real LLM integration and authenticated Space-Track access remain deferred. [Private watchlists and in-app alerts](../alerts/README.md) monitor retained public data; local accounts scope saved work to its owner.
+Sources & briefing compares confirmed source facts while retaining unresolved/rejected associations. Conflicts are preserved rather than resolved by majority vote. Its briefing is deterministic, not an LLM response. A real LLM integration remains deferred. [Private watchlists and in-app alerts](../alerts/README.md) monitor retained public data; local accounts scope saved work to its owner.
 
-## Space-Track next
+## Space-Track ingestion
 
-Space-Track CDMs and higher-quality owner/operator ephemerides/covariances are the next data-access integration. They require appropriate access, credential handling, provider terms and explicit normalization of units, frames, object identity, covariance quality and probability method. No credentials or authenticated requests are introduced here. Its [published API guidelines](https://www.space-track.org/documentation) allow bulk CDMs three times daily, eight hours apart, with separate event-specific limits and account-wide request caps.
+Apsis can pull Space-Track Tracking and Impact Prediction (TIP) reports, current GP, current official SATCAT, and bounded GP history. Add the account email and password to the Git-ignored `.env` file:
+
+```dotenv
+SPACE_TRACK_USERNAME='your-sign-in-email'
+SPACE_TRACK_PASSWORD='your-space-track-password'
+```
+
+Enable the server-only credentials with the opt-in Compose overlay:
+
+```sh
+docker compose -f compose.yaml -f compose.scheduled.yaml -f compose.space-track.yaml up -d --build
+docker compose exec app apsis pull --provider space-track-tip
+```
+
+Include any other overlays used by your deployment. Scheduled pulls run every two hours, with a persisted one-hour request floor. Each query covers TIP messages inserted in the last day. The overlap covers short interruptions. Successful raw captures and normalized reports use the normal retained snapshot pipeline. Space-Track returns an empty list when there are no messages in the query window. The lifecycle view uses the most recent retained message per reported NORAD ID, with predictions shown separately from catalog-reported events. It displays the predicted UTC time, report issuance time, timing uncertainty in minutes, and snapshot provenance. Predictions do not suppress the low-perigee watch.
+
+| Provider | Schedule | Data and use |
+| --- | --- | --- |
+| `space-track-tip` | Every 2 hours | Reentry predictions issued in the last day, shown in Lifecycle & reentry. |
+| `space-track-gp` | Every 6 hours | Latest GP with an epoch within ten days and no decay date. Adds direct 18 SDS elements to the retained orbital catalog. |
+| `space-track-satcat` | Daily after 17:00 UTC | Current official SATCAT records. Apsis retains these observations alongside CelesTrak SATCAT and GCAT for comparison and lifecycle evidence. |
+| `space-track-gp-history` | On demand | One NORAD ID and up to 31 completed UTC days. Historical-only elements appear in object history and are excluded from current catalog selection, source snapshot changes, and orbital alerts. |
+
+Pull historical elements for an object using a fixed UTC date range:
+
+```sh
+docker compose exec app apsis pull --provider space-track-gp-history --object 25544 --from 2026-11-10 --through 2026-11-12
+```
+
+A request covered by a retained import returns that import without an upstream query. For a partly overlapping request, use a range of uncovered dates. The GP and GP-history OMM projection retains the standard propagation fields, and raw source archives retain the complete response. Apsis preserves distinct solutions at the same epoch when their normalized fields differ.
+
+Source credit is U.S. Space Command (USSPACECOM), via Space-Track.org. See [sharing and citation guidance](https://www.space-track.org/documentation#odr), [API limits](https://www.space-track.org/documentation#api), and the [TIP field reference](https://www.space-track.org/documents/TIP%20message%20example.pdf).
+
+## Space-Track conjunction reports
+
+Space-Track CDMs and higher-quality owner/operator ephemerides/covariances are the next data-access integration. They require appropriate access, credential handling, provider terms and explicit normalization of units, frames, object identity, covariance quality and probability method. The TIP connector uses a server-side authenticated session. Owner/operator data and CDMs remain outside that connector. Its [published API guidelines](https://www.space-track.org/documentation) allow bulk CDMs three times daily, eight hours apart, with separate event-specific limits and account-wide request caps.
 
 A normalized conjunction-report interchange already supports manual JSON imports in the analysis tool, or `apsis import --kind cdm --file PATH --source LABEL` into the retained store:
 
@@ -123,7 +158,7 @@ The launch-event tool uses retained LL2 2.3.0 pages and source-reported time pre
 
 ## Lifecycle and reentry tracking
 
-**Earth-orbit SSA → Lifecycle & reentry** reads retained SATCAT/GCAT observations and current retained orbital elements. It does not contact upstream providers. The default report range covers the last 30 UTC calendar days; the low-perigee watch uses captured run UTC independently of the simulation clock and report date filters.
+**Earth-orbit SSA → Lifecycle & reentry** reads retained SATCAT/GCAT observations, optional Space-Track TIP predictions, and retained orbital elements. It does not contact upstream providers. The default report range covers the last 30 UTC calendar days through two days ahead; the low-perigee watch uses captured run UTC independently of the simulation clock and report date filters.
 
 SATCAT decay dates and reported decayed status remain provider reports. GCAT's `DDate` ends a phase, so it is interpreted with `Status` and `Primary`: R is natural reentry, D active deorbit, L landing, LF failed landing, and AR/AL variants identify attached cases. Docking, renaming, explosions, lost tracking, escape, and targeted suborbital codes are not reclassified as Earth reentry. Known non-Earth centers are excluded. Missing centers stay unknown. Original phase/date/status fields are retained and hydrated from existing raw rows, so previously imported snapshots need no new download.
 

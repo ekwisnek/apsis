@@ -20,7 +20,7 @@ import (
 )
 
 func analysisKind(kind string) bool {
-	return isSatNOGS(kind) || kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
+	return kind == spaceTrackTIPKind || isSatNOGS(kind) || kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
 }
 func parseAnalysisTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
@@ -62,6 +62,9 @@ func readAnalysis(r io.Reader, kind string, visit func(map[string]any) error) er
 	}
 	if kind == "supgp" {
 		return readSupGP(r, emit)
+	}
+	if kind == spaceTrackTIPKind {
+		return readSpaceTrackTIP(r, emit)
 	}
 	if kind == "ll2" {
 		return readLaunches(r, emit)

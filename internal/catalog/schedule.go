@@ -25,6 +25,10 @@ func PolicyMinimum(provider string) time.Duration {
 		return 2 * time.Hour
 	}
 	switch provider {
+	case spaceTrackTIPKind, spaceTrackGP, spaceTrackGPHistory:
+		return time.Hour
+	case spaceTrackSATCAT:
+		return 24 * time.Hour
 	case "discos-objects":
 		return 24 * time.Hour // Conservative metadata policy; API quotas are supplied in response headers.
 	case "satnogs-satellites", "satnogs-transmitters":
@@ -109,9 +113,13 @@ func LoadSchedules(path string) (ScheduleConfig, error) {
 }
 func ConfigureSchedules(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig, now time.Time) error {
 	for _, t := range c.Tasks {
+		first := now.Add(t.Every)
+		if t.Provider == spaceTrackSATCAT {
+			first = spaceTrackWindow(t.Provider, now)
+		}
 		_, err := db.Exec(ctx, `INSERT INTO schedule_state(provider,interval_seconds,next_run)
-   VALUES($1,$2,coalesce((SELECT max(started_at) FROM pull_runs WHERE provider=$1),$3::timestamptz)+$2::bigint*interval '1 second')
-   ON CONFLICT(provider) DO UPDATE SET interval_seconds=$2,next_run=CASE WHEN schedule_state.interval_seconds<>$2 THEN greatest($3::timestamptz,coalesce(schedule_state.last_started,$3::timestamptz)+$2::bigint*interval '1 second') ELSE schedule_state.next_run END`, t.Provider, int64(t.Every.Seconds()), now)
+   VALUES($1,$2,coalesce((SELECT max(started_at)+$2::bigint*interval '1 second' FROM pull_runs WHERE provider=$1),$4::timestamptz))
+   ON CONFLICT(provider) DO UPDATE SET interval_seconds=$2,next_run=CASE WHEN schedule_state.interval_seconds<>$2 THEN greatest($3::timestamptz,coalesce(schedule_state.last_started,$3::timestamptz)+$2::bigint*interval '1 second') ELSE schedule_state.next_run END`, t.Provider, int64(t.Every.Seconds()), now, first)
 		if err != nil {
 			return err
 		}
@@ -129,6 +137,13 @@ func RunDue(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig, now time.Ti
 		providers[p.Name] = p
 	}
 	for _, task := range c.Tasks {
+		if next := spaceTrackWindow(task.Provider, now); next.After(now) {
+			if _, err := db.Exec(ctx, `UPDATE schedule_state SET next_run=$2
+				WHERE provider=$1 AND NOT halted AND next_run<=$3`, task.Provider, next, now); err != nil {
+				return err
+			}
+			continue
+		}
 		var failures int
 		err := db.QueryRow(ctx, `UPDATE schedule_state SET next_run=$2,last_started=$3 WHERE provider=$1 AND NOT halted AND next_run<=$3 RETURNING failures`, task.Provider, now.Add(task.Every), now).Scan(&failures)
 		if err != nil {
@@ -191,15 +206,19 @@ func StartScheduler(ctx context.Context, db *pgxpool.Pool, c ScheduleConfig) {
 	// separate loop so it cannot hold up weather, orbital or other due pulls.
 	regular := c
 	regular.Tasks = nil
+	spaceTrack := regular
 	for _, task := range c.Tasks {
 		if task.Provider == "discos-objects" {
 			discos := c
 			discos.Tasks = []ScheduleTask{task}
 			startScheduleLoop(ctx, db, discos)
+		} else if isSpaceTrackProvider(task.Provider) {
+			spaceTrack.Tasks = append(spaceTrack.Tasks, task)
 		} else {
 			regular.Tasks = append(regular.Tasks, task)
 		}
 	}
+	startScheduleLoop(ctx, db, spaceTrack)
 	startScheduleLoop(ctx, db, regular)
 }
 
