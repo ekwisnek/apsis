@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -87,7 +89,7 @@ func TestDISCOSParsingAndBands(t *testing.T) {
 	// No credential or path from an upstream pagination link can choose a new destination.
 	page.Meta.Pagination.TotalPages = 2
 	current := "https://discosweb.esoc.esa.int/api/objects?page[number]=1"
-	for _, link := range []string{"https://evil.invalid/api/objects?page[number]=2", "http://discosweb.esoc.esa.int/api/objects?page[number]=2", "/api/files?page[number]=2", "?page[number]=1", "?page[number]=3", "?page[number]=2&page[size]=101", "?page[number]=2&token=secret"} {
+	for _, link := range []string{"https://evil.invalid/api/objects?page[number]=2", "http://discosweb.esoc.esa.int/api/objects?page[number]=2", "/api/files?page[number]=2", "?page[number]=1", "?page[number]=3", "?page[number]=2&page[size]=101", "?page[number]=2&token=secret", "?page[number]=2&fields[object]=name,mission", "?page[number]=2&fields[object]=", "?page[number]=2&fields[object]=mass&fields[object]=name", "?page[number]=2&page[number]=3"} {
 		page.Links["next"], _ = json.Marshal(link)
 		if _, e := discosNextURL(current, page); e == nil {
 			t.Fatal("unsafe next link", link)
@@ -97,6 +99,14 @@ func TestDISCOSParsingAndBands(t *testing.T) {
 	next, e := discosNextURL(current, page)
 	if e != nil || !strings.Contains(next, "page%5Bsize%5D=100") {
 		t.Fatal(next, e)
+	}
+	parsed, e := url.Parse(next)
+	if e != nil || parsed.Query().Get("fields[object]") != "cosparId,satno,mass,width,height,depth,diameter,span" {
+		t.Fatal("sparse fieldset lost when next link omits it", next, e)
+	}
+	page.Links["next"], _ = json.Marshal("?page[number]=2&fields[object]=" + discosObjectFields)
+	if _, e = discosNextURL(current, page); e != nil {
+		t.Fatal("valid echoed sparse fieldset rejected", e)
 	}
 	page.Links["next"] = json.RawMessage(`null`)
 	if _, e = discosNextURL(current, page); e == nil {
@@ -173,6 +183,15 @@ func TestDISCOSImportPrivacyAndHistory(t *testing.T) {
 	}
 }
 
+func TestDISCOSArchiveBoundsStillEnforced(t *testing.T) {
+	response := &http.Response{Body: io.NopCloser(strings.NewReader(strings.Repeat("x", (4<<20)+1)))}
+	result := PullResult{}
+	archive, _, e := collectDiscos(context.Background(), nil, nil, response, discosURL, discosConfig{MaxPages: 2000}, &result)
+	if e == nil || archive != nil || result.Reason != "response_too_large" {
+		t.Fatal("oversized page bypassed archive safety", result, e)
+	}
+}
+
 func TestDISCOSPaginatedPullAndBudget(t *testing.T) {
 	db := discosTestDB(t)
 	discosTestConfig(t)
@@ -188,8 +207,8 @@ func TestDISCOSPaginatedPullAndBudget(t *testing.T) {
 	second["meta"] = map[string]any{"pagination": map[string]int{"totalPages": 2, "currentPage": 2, "pageSize": 100}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Header.Get("Authorization") != "Bearer synthetic-secret-token" || r.Header.Get("DiscosWeb-Api-Version") != "2" || r.URL.Query().Get("page[size]") != "100" {
-			t.Error("missing API contract headers/size")
+		if r.Header.Get("Authorization") != "Bearer synthetic-secret-token" || r.Header.Get("DiscosWeb-Api-Version") != "2" || r.URL.Query().Get("page[size]") != "100" || r.URL.Query().Get("fields[object]") != "cosparId,satno,mass,width,height,depth,diameter,span" {
+			t.Error("missing API contract headers/size/sparse fieldset")
 		}
 		w.Header().Set("Content-Type", "application/vnd.api+json")
 		if r.URL.Query().Get("page[number]") == "2" {
@@ -200,7 +219,7 @@ func TestDISCOSPaginatedPullAndBudget(t *testing.T) {
 	}))
 	defer upstream.Close()
 	root := t.TempDir()
-	provider := Provider{"discos-objects", "discos", "synthetic-discos", upstream.URL + "/api/objects?page[number]=1&page[size]=100&sort=id"}
+	provider := Provider{"discos-objects", "discos", "synthetic-discos", strings.Replace(discosURL, "https://discosweb.esoc.esa.int", upstream.URL, 1)}
 	started := time.Now()
 	result, e := PullWithSnapshots(ctx, db, provider, upstream.Client(), root, false)
 	if e != nil || result.Outcome != "imported" || result.Records != 3 || calls.Load() != 2 || time.Since(started) < time.Second {

@@ -65,6 +65,7 @@ var publicQueryKeys = map[string]bool{
 	"start": true, "end": true, "index": true, "status": true, "mode": true, "limit": true, "ordering": true,
 	"include_suborbital": true, "hide_recent_previous": true,
 	"page[size]": true, "page[number]": true, "sort": true,
+	"fields[object]": true,
 }
 
 func diagnosticURL(raw string) string {
