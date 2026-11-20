@@ -457,7 +457,7 @@ func discosBands(a discosObject) (string, string) {
 func DISCOSObjectSummary(ctx context.Context, db *pgxpool.Pool, id int64) (DISCOSSummary, error) {
 	out := DISCOSSummary{Format: "apsis-discos-derived-v1", NORAD: id, Attribution: DISCOSAttribution(), Profiles: []DISCOSBand{}, Notice: "Apsis-derived bands from the latest retained ESA DISCOS snapshot. Size uses the largest available reported dimension, which may be incomplete. These bands do not establish collision probability, maneuverability, live operational status or reentry risk. Enrichment remains current during historical playback."}
 	rows, e := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(source) id,observed_at,sha256 FROM enrichment_imports WHERE kind='discos' ORDER BY source,observed_at DESC,id DESC)
-SELECT r.properties,r.designator,i.observed_at,i.sha256,coalesce((SELECT payload->>'OBJECT_ID' FROM elements WHERE norad_id=$1 ORDER BY epoch DESC,id DESC LIMIT 1),'')
+SELECT r.properties,r.designator,i.observed_at,i.sha256,coalesce((SELECT payload->>'OBJECT_ID' FROM elements WHERE norad_id=$1 AND NOT historical_only ORDER BY epoch DESC,id DESC LIMIT 1),'')
 FROM latest i JOIN discos_records r ON r.import_id=i.id WHERE r.norad_id=$1 ORDER BY i.observed_at DESC,r.discos_id LIMIT 101`, id)
 	if e != nil {
 		return out, e

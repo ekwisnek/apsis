@@ -47,6 +47,13 @@ const rejected={...lifeEvidence,imports:[{...lifeEvidence.imports[0],data:[{...l
 const stale={...evidence,records:evidence.records.map(r=>({...r,epoch:'2026-10-01T00:00:00Z'}))};assert.equal(lifecycleAnalysis(lifeInputs,stale).summary.watch_objects,0);assert.equal(lifecycleAnalysis(lifeInputs,stale).summary.stale_low_perigee_objects,2);
 const future={...evidence,records:evidence.records.map(r=>({...r,epoch:'2027-01-01T00:00:00Z'}))};assert.equal(lifecycleAnalysis(lifeInputs,future).summary.watch_objects,0);
 const reportOnly={...lifeEvidence,records:[]};validateSnapshot({tool:'lifecycle',engine:'apsis-earth-ssa/1;satellite.js/6.0.1',started_at:epoch,completed_at:epoch,inputs:lifeInputs,evidence:reportOnly,output:lifecycleAnalysis(lifeInputs,reportOnly)});
+const tip={...lifeReport,source_kind:'space-track-tip',target_id:null,association:'unmatched',source:'USSPACECOM via Space-Track.org',record_key:'TIP 11',date_day:'2026-11-13',date_time:'2026-11-13T13:00:00Z',prediction_issued_at:'2026-11-13T12:00:00Z',prediction_window_minutes:15};
+const tipEvidence={...lifeEvidence,imports:[{...lifeEvidence.imports[0],data:[tip]}]};
+const tipResult=lifecycleAnalysis(lifeInputs,tipEvidence);
+validateSnapshot({tool:'lifecycle',engine:'apsis-earth-ssa/1;satellite.js/6.0.1',started_at:epoch,completed_at:epoch,inputs:lifeInputs,evidence:tipEvidence,output:tipResult});
+assert.equal(tipResult.tables.find(t=>t.title==='Space-Track reentry predictions').rows[0].window,15);
+assert.equal(tipResult.summary.reported_rows,0);
+assert.equal(tipResult.summary.watch_objects,2);
 const enrichedDecay=ssa.decayAnalysis({...inputs,lifecycle_details:true},{...evidence,history,enrichment:[]});assert.equal(enrichedDecay.tables.length,1);assert.equal(ssa.decayAnalysis(inputs,{...evidence,history}).tables,undefined,'older decay captures keep their computation');
 console.log('PASS: lifecycle source-day disagreements, phase/date uncertainty, report-only objects, terminal watch suppression across date filters, stale/future elements and frozen evidence');
 const {supgpAnalysis,separationComponents}=require(path.join(web,'src/supgp.ts'));

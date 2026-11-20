@@ -20,7 +20,7 @@ Apsis combines a moving orbital catalog with source-backed analysis and private 
 
 One Go executable serves the API and embedded Vite/TypeScript browser assets. Satellite.js propagates elements in browser workers. Docker Compose runs one application container and one PostgreSQL container. Browser assets, Earth imagery, fonts and workers are served by Apsis.
 
-Results are exploratory and depend on source coverage, age and quality. GP screening does not establish covariance-based collision probability. Space-Track ingestion remains deferred. See [analysis methods and limitations](docs/earth-ssa/README.md).
+Results are exploratory and depend on source coverage, age and quality. GP screening does not establish covariance-based collision probability. Space-Track reentry predictions, GP, SATCAT, and targeted GP history are available with opt-in ingestion. See [analysis methods and limitations](docs/earth-ssa/README.md).
 
 ## Deployment
 

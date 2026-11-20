@@ -42,7 +42,7 @@ func Changes(ctx context.Context, db *pgxpool.Pool, since, until time.Time) (Dig
 	// Normalize both families to snapshot/key/fields. Enrichment comparisons use
 	// explicit catalog IDs only; uncertain identity matches are not promoted.
 	query := `WITH snapshots AS (
- SELECT 'omm' AS family,id,source,imported_at,sha256 FROM imports WHERE imported_at<=$2
+ SELECT 'omm' AS family,id,source,imported_at,sha256 FROM imports WHERE NOT historical AND imported_at<=$2
  UNION ALL SELECT kind,id,source,imported_at,sha256 FROM enrichment_imports WHERE kind IN ('satcat','gcat') AND imported_at<=$2
  ), ordered AS (
  SELECT *,lag(id) OVER(PARTITION BY family,source ORDER BY imported_at,id) previous_id,

@@ -80,7 +80,7 @@ func eligible(s elementState, r Rule, now time.Time) bool {
 	return age >= 0 && age <= r.Settings.MaxAge && s.Perigee > 0 && number(s.Perigee, 0, 1e9)
 }
 func evaluateElements(ctx context.Context, tx pgx.Tx, owner int64, r Rule, objects []int64, snapshot *sourceEvent, baseline bool, now time.Time) error {
-	query := `SELECT DISTINCT ON(i.source,e.norad_id) i.source,i.sha256,i.imported_at,e.id,e.sha256,e.payload FROM imports i JOIN import_elements ie ON ie.import_id=i.id JOIN elements e ON e.id=ie.element_id WHERE e.norad_id=ANY($1) AND ($2::bigint=0 OR i.id=$2) ORDER BY i.source,e.norad_id,e.epoch DESC,i.id DESC,e.id DESC`
+	query := `SELECT DISTINCT ON(i.source,e.norad_id) i.source,i.sha256,i.imported_at,e.id,e.sha256,e.payload FROM imports i JOIN import_elements ie ON ie.import_id=i.id JOIN elements e ON e.id=ie.element_id WHERE NOT i.historical AND e.norad_id=ANY($1) AND ($2::bigint=0 OR i.id=$2) ORDER BY i.source,e.norad_id,e.epoch DESC,i.id DESC,e.id DESC`
 	importID := int64(0)
 	if snapshot != nil {
 		importID = snapshot.ImportID

@@ -110,34 +110,40 @@ func lifecycleInstant(kind, value string) string {
 }
 
 type LifecycleReport struct {
-	DateTime      string    `json:"date_time"`
-	ObservationID int64     `json:"observation_id"`
-	NORAD         *int64    `json:"norad_id"`
-	TargetID      *int64    `json:"target_id"`
-	Name          string    `json:"name"`
-	Designator    string    `json:"designator"`
-	Kind          string    `json:"source_kind"`
-	Source        string    `json:"source"`
-	RecordKey     string    `json:"record_key"`
-	SHA256        string    `json:"sha256"`
-	ObservedAt    time.Time `json:"observed_at"`
-	SourceURL     string    `json:"source_url"`
-	Event         string    `json:"event"`
-	DateText      string    `json:"date_text"`
-	DateDay       string    `json:"date_day"`
-	Status        string    `json:"reported_status"`
-	Center        string    `json:"central_body"`
-	Association   string    `json:"association"`
-	Reason        string    `json:"reason"`
+	PredictionIssuedAt string    `json:"prediction_issued_at,omitempty"`
+	PredictionWindow   *int64    `json:"prediction_window_minutes,omitempty"`
+	DateTime           string    `json:"date_time"`
+	ObservationID      int64     `json:"observation_id"`
+	NORAD              *int64    `json:"norad_id"`
+	TargetID           *int64    `json:"target_id"`
+	Name               string    `json:"name"`
+	Designator         string    `json:"designator"`
+	Kind               string    `json:"source_kind"`
+	Source             string    `json:"source"`
+	RecordKey          string    `json:"record_key"`
+	SHA256             string    `json:"sha256"`
+	ObservedAt         time.Time `json:"observed_at"`
+	SourceURL          string    `json:"source_url"`
+	Event              string    `json:"event"`
+	DateText           string    `json:"date_text"`
+	DateDay            string    `json:"date_day"`
+	Status             string    `json:"reported_status"`
+	Center             string    `json:"central_body"`
+	Association        string    `json:"association"`
+	Reason             string    `json:"reason"`
 }
 
 // LifecycleSources derives a compact evidence set from retained enrichment only.
 // Its hash describes the normalized result; every report carries its raw source
 // snapshot hash. The streaming visitor bounds response memory at 10,000 reports.
 func LifecycleSources(ctx context.Context, db *pgxpool.Pool, from, to string) ([]map[string]any, error) {
+	predictions, predictionTotal, err := spaceTrackPredictions(ctx, db, from, to, 200)
+	if err != nil {
+		return nil, err
+	}
 	reports := []LifecycleReport{}
 	total := 0
-	_, err := enrichment(ctx, db, 0, false, true, func(o *EnrichmentObservation) bool {
+	_, err = enrichment(ctx, db, 0, false, true, func(o *EnrichmentObservation) bool {
 		event := lifecycleEvent(o.Kind, o.Fields)
 		center := o.Fields["central_body"]
 		if event == "" || (center != "" && center != "Earth" && center != "EA") {
@@ -154,7 +160,7 @@ func LifecycleSources(ctx context.Context, db *pgxpool.Pool, from, to string) ([
 			return false
 		}
 		total++
-		if len(reports) >= 10000 {
+		if len(reports)+len(predictions) >= 10000 {
 			return false
 		}
 		var target *int64
@@ -168,10 +174,16 @@ func LifecycleSources(ctx context.Context, db *pgxpool.Pool, from, to string) ([
 	if err != nil {
 		return nil, err
 	}
+	reports = append(reports, predictions...)
+	total += predictionTotal
+	source := "Apsis retained SATCAT/GCAT evidence"
+	if predictionTotal > 0 {
+		source += " and " + spaceTrackAttribution
+	}
 	raw, err := json.Marshal(reports)
 	if err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(raw)
-	return []map[string]any{{"kind": "lifecycle", "feed_kind": "lifecycle", "source": "Apsis retained SATCAT/GCAT evidence", "source_url": "/api/lifecycle", "filename": "retained-lifecycle.json", "sha256": hex.EncodeToString(sum[:]), "observed_at": time.Now().UTC(), "record_count": total, "returned_count": len(reports), "truncated": total > len(reports), "data": reports}}, nil
+	return []map[string]any{{"kind": "lifecycle", "feed_kind": "lifecycle", "source": source, "source_url": "/api/lifecycle", "filename": "retained-lifecycle.json", "sha256": hex.EncodeToString(sum[:]), "observed_at": time.Now().UTC(), "record_count": total, "returned_count": len(reports), "truncated": total > len(reports), "data": reports}}, nil
 }

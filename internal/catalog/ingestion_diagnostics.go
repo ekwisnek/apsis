@@ -44,6 +44,9 @@ func ingestionTrigger(ctx context.Context) string {
 	return "manual"
 }
 func providerFamily(provider Provider) string {
+	if isSpaceTrackProvider(provider.Name) {
+		return "space-track"
+	}
 	if provider.Kind == "discos" {
 		return "esa-discos"
 	}
@@ -155,7 +158,7 @@ func safeIngestionError(e error) error {
 }
 
 func credentialRequest(response *http.Response, rawURL string, client *http.Client) bool {
-	if credentialURL(rawURL) || client != nil && client.Jar != nil {
+	if strings.HasPrefix(rawURL, spaceTrackOrigin+"/") || credentialURL(rawURL) || client != nil && client.Jar != nil {
 		return true
 	}
 	if response.Request != nil {

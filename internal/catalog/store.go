@@ -75,7 +75,8 @@ func Import(ctx context.Context, db *pgxpool.Pool, path, source string) (ImportR
 	if err != pgx.ErrNoRows {
 		return result, err
 	}
-	err = tx.QueryRow(ctx, "INSERT INTO imports(source,filename,sha256) VALUES($1,$2,$3) RETURNING id", source, filepath.Base(path), digest).Scan(&result.ID)
+	historical := source == spaceTrackHistorySource
+	err = tx.QueryRow(ctx, "INSERT INTO imports(source,filename,sha256,historical) VALUES($1,$2,$3,$4) RETURNING id", source, filepath.Base(path), digest, historical).Scan(&result.ID)
 	if err != nil {
 		return result, err
 	}
@@ -98,8 +99,8 @@ func Import(ctx context.Context, db *pgxpool.Pool, path, source string) (ImportR
 			return result, e
 		}
 		var elementID int64
-		e = tx.QueryRow(ctx, `INSERT INTO elements(norad_id,epoch,payload,sha256) VALUES($1,$2,$3,$4)
-    ON CONFLICT(norad_id,sha256) DO UPDATE SET sha256=EXCLUDED.sha256 RETURNING id`, id, epoch, raw, hex.EncodeToString(h[:])).Scan(&elementID)
+		e = tx.QueryRow(ctx, `INSERT INTO elements(norad_id,epoch,payload,sha256,historical_only) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(norad_id,sha256) DO UPDATE SET historical_only=elements.historical_only AND EXCLUDED.historical_only RETURNING id`, id, epoch, raw, hex.EncodeToString(h[:]), historical).Scan(&elementID)
 		if e != nil {
 			return result, e
 		}
@@ -111,7 +112,7 @@ func Import(ctx context.Context, db *pgxpool.Pool, path, source string) (ImportR
 	if err = scanner.Err(); err != nil {
 		return result, err
 	}
-	if result.Records == 0 {
+	if result.Records == 0 && !historical {
 		return result, fmt.Errorf("snapshot is empty")
 	}
 	if _, err = tx.Exec(ctx, "UPDATE imports SET record_count=$1 WHERE id=$2", result.Records, result.ID); err != nil {
@@ -144,7 +145,7 @@ func Catalog(ctx context.Context, db *pgxpool.Pool) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(norad_id) id,norad_id,epoch,payload,sha256 FROM elements ORDER BY norad_id,epoch DESC,id DESC)
+	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(norad_id) id,norad_id,epoch,payload,sha256 FROM elements WHERE NOT historical_only ORDER BY norad_id,epoch DESC,id DESC)
  SELECT l.norad_id,l.epoch,l.payload,p.imported_at,l.id,l.sha256,p.sources FROM latest l LEFT JOIN LATERAL (SELECT max(i.imported_at) AS imported_at,coalesce(jsonb_agg(jsonb_build_object('source',i.source,'filename',i.filename,'sha256',i.sha256,'imported_at',i.imported_at) ORDER BY i.imported_at,i.id),'[]'::jsonb) AS sources FROM import_elements ie JOIN imports i ON i.id=ie.import_id WHERE ie.element_id=l.id) p ON true ORDER BY l.norad_id`)
 	if err != nil {
 		return nil, err

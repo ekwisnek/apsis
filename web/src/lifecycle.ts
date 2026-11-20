@@ -9,7 +9,8 @@ function disagreements(reports:LifecycleReport[]){
  const result=new Set<string>();for(const [key,sources] of groups){const lists=[...sources.values()];for(let a=0;a<lists.length;a++)for(let b=a+1;b<lists.length;b++)if(![...lists[a]].some(day=>lists[b].has(day)))result.add(key)}return result;
 }
 export function lifecycleAnalysis(i:SSAInputs,e:SSAEvidence):SSAResult{
- const reports=e.imports.filter(s=>s.kind==='lifecycle').flatMap(s=>s.data as LifecycleReport[]),conflicts=disagreements(reports),records=new Map(e.records.map(r=>[r.id,r])),search=(i.lifecycle_search??'').trim().toLowerCase(),view=i.lifecycle_view??'all',asof=day(i.start),maxAge=i.lifecycle_max_age_hours??72;
+ const evidence=e.imports.filter(s=>s.kind==='lifecycle').flatMap(s=>s.data as LifecycleReport[]);
+ const reports=evidence.filter(r=>r.source_kind!=='space-track-tip'),conflicts=disagreements(reports),records=new Map(e.records.map(r=>[r.id,r])),search=(i.lifecycle_search??'').trim().toLowerCase(),view=i.lifecycle_view??'all',asof=day(i.start),maxAge=i.lifecycle_max_age_hours??72;
  const matches=(name:string,id:number|null)=>!search||`${name} ${id??''}`.toLowerCase().includes(search);
  const selected=reports.filter(r=>(!r.central_body||['Earth','EA'].includes(r.central_body))&&matches(r.name,r.norad_id)&&(!r.date_day||(!i.from||r.date_day>=i.from)&&(!i.to||r.date_day<=i.to)));
  const dated:SSARow[]=[],uncertain:SSARow[]=[],needsReview:SSARow[]=[],pastReports=new Set<number>();
@@ -31,14 +32,22 @@ export function lifecycleAnalysis(i:SSAInputs,e:SSAEvidence):SSAResult{
  const reportColumns=columns([['object','Object'],['norad','Reported NORAD'],['event','Source-reported event'],['date','Reported date · UTC'],['source','Source'],['association','Identity association'],['date_disagreement','Day comparison'],['center','Central body']]),watchColumns=columns([['object','Object'],['norad','NORAD'],['perigee_km','Mean perigee · km'],['epoch','Element epoch'],['element_age_hours','Element age · h'],['context','Context']]);
  let rows:SSARow[]=dated,cols=reportColumns,title='Reported lifecycle events';
  if(view==='watch'){rows=watch;cols=watchColumns;title='Low-perigee watch'}else if(view==='uncertain'){rows=uncertain;title='Uncertain or undated reports — outside date filtering'}else if(view==='disagreements'){rows=dated.filter(r=>r.date_disagreement==='Reported days disagree');title='Source-reported day disagreements'}
- const tables:SSATable[]=[];if(view==='all')tables.push({title:'Low-perigee watch',columns:watchColumns,rows:watch.slice(0,200)});
+ const tables:SSATable[]=[];
+ const predictions=evidence.filter(r=>r.source_kind==='space-track-tip'&&matches(r.record_key,r.norad_id)&&(!i.from||r.date_day>=i.from)&&(!i.to||r.date_day<=i.to));
+ if(view==='all'&&predictions.length)tables.push({
+  title:'Space-Track reentry predictions',
+  columns:columns([['norad','Reported NORAD'],['report','TIP report'],['estimate','Predicted reentry · UTC'],['issued','Report issued · UTC'],['window','Timing uncertainty · min'],['source','Source'],['sha256','Raw snapshot SHA-256']]),
+  rows:predictions.slice(0,200).map(r=>({norad:r.norad_id,report:r.record_key,estimate:r.date_time??'',issued:r.prediction_issued_at??'',window:r.prediction_window_minutes??null,source:r.source,sha256:r.sha256}))
+ });
+ if(view==='all')tables.push({title:'Low-perigee watch',columns:watchColumns,rows:watch.slice(0,200)});
  tables.push({title:'Day comparison context — includes reports outside the date window',columns:reportColumns,rows:reports.filter(r=>conflicts.has(identityKey(r))).map(r=>({object:r.name,norad:r.norad_id,event:r.event,date:r.date_text,source:r.source,association:r.association,center:r.central_body||'Unknown',date_disagreement:'Reported days disagree'})).slice(0,200)},{title:'Stale low-perigee elements — historical context',columns:watchColumns,rows:stale.slice(0,200)},{title:'Identity associations requiring review — excluded from day comparison',columns:[...reportColumns,...columns([['reason','Association reason']])],rows:needsReview.slice(0,200)},{title:'Report provenance',columns:columns([['object','Object'],['source','Source'],['observed_at','Source snapshot'],['sha256','Raw snapshot SHA-256']]),rows:[...dated,...uncertain,...needsReview].slice(0,200)});
  return {title,columns:cols,rows:rows.slice(0,200),total:rows.length,failed:invalid,summary:{reported_rows:dated.length,uncertain_or_undated_rows:uncertain.length,identity_review_rows:needsReview.length,day_disagreement_groups:conflicts.size,watch_objects:watch.length,stale_low_perigee_objects:stale.length,source_reported_terminal_objects_excluded_from_watch:suppressed,future_epoch_low_perigee_objects_excluded:future,watch_threshold_km:i.altitude_km,maximum_watch_element_age_hours:maxAge,as_of_utc:new Date(i.start).toISOString()},notes:[
  'Source-reported decay, natural reentry, active deorbit and landing remain distinct. These are catalog reports, not independently verified events, forecasts or impact corridors.',
  'GCAT phase ends are interpreted with documented status codes. Known non-Earth centers are excluded; missing centers remain Unknown and do not suppress the watch list. Uncertain, scheduled and unsupported dates stay literal and are available in the uncertain/undated view without date placement.',
  'Day disagreement compares unqualified calendar days for compatible source-reported identifiers or matched catalog identities. Unknown dates and identity-review/rejected rows do not establish agreement or disagreement. Same-day timing differences are not assessed.',
  'The watch uses retained mean elements, positive perigee and a configurable element-age limit at the captured run UTC. Stale and future elements are not current watches. A matched Earth terminal report suppresses the watch when its dated event is no later than the run UTC.',
- 'Date filters affect reported events, not the current orbital watch. Missing GP elements or disappearance from a feed never confirm reentry. Report-only objects remain visible without globe actions. Tables show at most 200 rows each; captured source evidence is capped at 10,000 reports and any truncation is disclosed.'
+ 'Date filters affect reported events, not the current orbital watch. Missing GP elements or disappearance from a feed never confirm reentry. Report-only objects remain visible without globe actions. Tables show at most 200 rows each; captured source evidence is capped at 10,000 reports and any truncation is disclosed.',
+ ...(predictions.length?['Space-Track TIP predictions are time estimates. Timing uncertainty is supplied by Space-Track. Predictions are excluded from terminal event comparisons and low-perigee watch suppression.']:[])
  ],tables};
 }
 

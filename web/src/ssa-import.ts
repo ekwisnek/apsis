@@ -10,9 +10,10 @@ for(const key of ['sha256','element_sha256'])if(typeof r[key]!=='string'||!/^[a-
 for(const key of ['source','source_url','filename'])if(typeof r[key]!=='string'||r[key].length>4000)throw new Error('Invalid supplemental source reference.');
 for(const key of ['VALID_FROM','VALID_TO','MANEUVER_TIME'])if(r.omm[key]!==undefined&&!validTime(r.omm[key]))throw new Error('Invalid declared supplemental time metadata.');
 }else if(kind==='lifecycle'){
-if(!Number.isSafeInteger(r.observation_id)||r.observation_id<1||!['satcat','gcat'].includes(r.source_kind)||!['matched','unmatched','review','rejected'].includes(r.association)||!validTime(r.observed_at)||typeof r.sha256!=='string'||!/^[a-f0-9]{64}$/.test(r.sha256))throw new Error('Invalid lifecycle source provenance.');
+if(!Number.isSafeInteger(r.observation_id)||r.observation_id<1||!['satcat','gcat','space-track-tip'].includes(r.source_kind)||!['matched','unmatched','review','rejected'].includes(r.association)||!validTime(r.observed_at)||typeof r.sha256!=='string'||!/^[a-f0-9]{64}$/.test(r.sha256))throw new Error('Invalid lifecycle source provenance.');
 for(const key of ['norad_id','target_id'])if(r[key]!==null&&(!Number.isSafeInteger(r[key])||r[key]<1||r[key]>999999999))throw new Error('Invalid lifecycle object identifier.');
 for(const key of ['name','designator','source','record_key','source_url','event','date_text','date_day','reported_status','central_body','reason'])if(typeof r[key]!=='string'||r[key].length>20000)throw new Error('Invalid lifecycle report text.');
+if(r.source_kind==='space-track-tip'&&(!validTime(r.prediction_issued_at)||!validTime(r.date_time)||r.prediction_window_minutes!==undefined&&(!Number.isSafeInteger(r.prediction_window_minutes)||r.prediction_window_minutes<0)))throw new Error('Invalid reentry prediction.');
 if(r.date_time!==undefined&&r.date_time!==''&&!validTime(r.date_time))throw new Error('Invalid lifecycle event time.');
 if(r.date_day&&(!/^\d{4}-\d\d-\d\d$/.test(r.date_day)||!Number.isFinite(Date.parse(r.date_day))||new Date(r.date_day).toISOString().slice(0,10)!==r.date_day))throw new Error('Invalid lifecycle calendar day.');
 if(r.association==='matched'&&r.target_id===null||r.association!=='matched'&&r.target_id!==null)throw new Error('Invalid lifecycle identity association.');

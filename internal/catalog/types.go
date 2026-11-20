@@ -9,7 +9,7 @@ import (
 // decisions. Conflicting facts remain sets rather than picking one source.
 func FacetIndex(ctx context.Context, db *pgxpool.Pool) (map[int64]map[string][]string, error) {
 	rows, err := db.Query(ctx, `WITH current AS (
- SELECT DISTINCT ON(norad_id) norad_id,upper(trim(coalesce(payload->>'OBJECT_ID',''))) AS piece FROM elements ORDER BY norad_id,epoch DESC,id DESC
+ SELECT DISTINCT ON(norad_id) norad_id,upper(trim(coalesce(payload->>'OBJECT_ID',''))) AS piece FROM elements WHERE NOT historical_only ORDER BY norad_id,epoch DESC,id DESC
  ),pieces AS (SELECT piece,count(*) AS n,min(norad_id) AS object_id FROM current WHERE piece<>'' GROUP BY piece),latest AS (
  SELECT DISTINCT ON(i.kind,i.source,r.record_key) i.kind,i.source,r.record_key,i.id FROM enrichment_rows r JOIN enrichment_imports i ON i.id=r.import_id ORDER BY i.kind,i.source,r.record_key,i.observed_at DESC,i.id DESC
  ),decisions AS (SELECT DISTINCT ON(observation_id) observation_id,object_id,action FROM identity_decisions ORDER BY observation_id,id DESC),
