@@ -20,7 +20,7 @@ import (
 )
 
 func analysisKind(kind string) bool {
-	return kind == spaceTrackTIPKind || isSatNOGS(kind) || kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
+	return kind == issOEMKind || kind == spaceTrackTIPKind || isSatNOGS(kind) || kind == "gfz-kp" || kind == "noaa-alerts" || kind == "supgp" || kind == "ll2" || kind == "socrates" || kind == "noaa-kp" || kind == "noaa-f107" || kind == "cdm"
 }
 func parseAnalysisTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
@@ -62,6 +62,9 @@ func readAnalysis(r io.Reader, kind string, visit func(map[string]any) error) er
 	}
 	if kind == "supgp" {
 		return readSupGP(r, emit)
+	}
+	if kind == issOEMKind {
+		return readISSOEM(r, emit)
 	}
 	if kind == spaceTrackTIPKind {
 		return readSpaceTrackTIP(r, emit)
@@ -290,9 +293,9 @@ func AnalysisSources(ctx context.Context, db *pgxpool.Pool, category string, pri
 		from, to, _ := WeatherWindow("", "", time.Now())
 		return WeatherSources(ctx, db, from, to)
 	}
-	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(kind,source) id,kind,source,filename,sha256,observed_at,imported_at,record_count FROM enrichment_imports WHERE ($1='weather' AND kind IN ('noaa-kp','noaa-f107')) OR ($1='conjunctions' AND kind IN ('socrates','cdm')) OR ($1='launch-events' AND kind='ll2') ORDER BY kind,source,imported_at DESC,id DESC)
+	rows, err := db.Query(ctx, `WITH latest AS (SELECT DISTINCT ON(kind,source) id,kind,source,filename,sha256,observed_at,imported_at,record_count FROM enrichment_imports WHERE ($1='weather' AND kind IN ('noaa-kp','noaa-f107')) OR ($1='conjunctions' AND kind IN ('socrates','cdm')) OR ($1='launch-events' AND kind='ll2') OR ($1='iss-oem' AND kind='iss-oem' AND source='nasa-jsc-iss-oem') ORDER BY kind,source,imported_at DESC,id DESC)
  SELECT i.id,i.kind,i.source,i.filename,i.sha256,i.observed_at,i.imported_at,coalesce(p.source_url,''),i.record_count,
- coalesce((SELECT jsonb_agg(x.data ORDER BY x.row_number) FROM (SELECT CASE WHEN i.kind='ll2' THEN r.data || coalesce((SELECT jsonb_build_object('previous_net',p.data->'net','previous_status',p.data->'status','previous_window_start',p.data->'window_start','previous_window_end',p.data->'window_end','previous_precision',p.data->'precision','previous_sha256',pi.sha256,'previous_source',pi.source,'previous_observed_at',pi.observed_at) FROM analysis_rows p JOIN enrichment_imports pi ON pi.id=p.import_id WHERE pi.kind='ll2' AND pi.id<i.id AND p.data ? 'id' AND p.data->>'id'=r.data->>'id' AND (p.data->'net',p.data->'status',p.data->'window_start',p.data->'window_end',p.data->'precision') IS DISTINCT FROM (r.data->'net',r.data->'status',r.data->'window_start',r.data->'window_end',r.data->'precision') ORDER BY pi.imported_at DESC,pi.id DESC LIMIT 1),'{}'::jsonb) ELSE r.data END AS data,r.row_number FROM analysis_rows r WHERE r.import_id=i.id AND ($2::bigint=0 OR $1 IN ('weather','launch-events') OR (r.data->>'primary_id')::bigint=$2 OR (r.data->>'secondary_id')::bigint=$2) ORDER BY r.row_number LIMIT 10000) x),'[]') FROM latest i LEFT JOIN LATERAL(SELECT source_url FROM pull_runs WHERE import_id=i.id AND outcome IN ('imported','unchanged','revalidated') ORDER BY id DESC LIMIT 1)p ON true ORDER BY i.kind,i.source`, category, primary)
+ coalesce((SELECT jsonb_agg(x.data ORDER BY x.row_number) FROM (SELECT CASE WHEN i.kind='ll2' THEN r.data || coalesce((SELECT jsonb_build_object('previous_net',p.data->'net','previous_status',p.data->'status','previous_window_start',p.data->'window_start','previous_window_end',p.data->'window_end','previous_precision',p.data->'precision','previous_sha256',pi.sha256,'previous_source',pi.source,'previous_observed_at',pi.observed_at) FROM analysis_rows p JOIN enrichment_imports pi ON pi.id=p.import_id WHERE pi.kind='ll2' AND pi.id<i.id AND p.data ? 'id' AND p.data->>'id'=r.data->>'id' AND (p.data->'net',p.data->'status',p.data->'window_start',p.data->'window_end',p.data->'precision') IS DISTINCT FROM (r.data->'net',r.data->'status',r.data->'window_start',r.data->'window_end',r.data->'precision') ORDER BY pi.imported_at DESC,pi.id DESC LIMIT 1),'{}'::jsonb) ELSE r.data END AS data,r.row_number FROM analysis_rows r WHERE r.import_id=i.id AND ($2::bigint=0 OR $1 IN ('weather','launch-events') OR (r.data->>'primary_id')::bigint=$2 OR (r.data->>'secondary_id')::bigint=$2) ORDER BY r.row_number LIMIT CASE WHEN $1='iss-oem' THEN 20000 ELSE 10000 END) x),'[]') FROM latest i LEFT JOIN LATERAL(SELECT source_url FROM pull_runs WHERE import_id=i.id AND outcome IN ('imported','unchanged','revalidated') ORDER BY id DESC LIMIT 1)p ON true ORDER BY i.kind,i.source`, category, primary)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +314,7 @@ func AnalysisSources(ctx context.Context, db *pgxpool.Pool, category string, pri
 		if err = json.Unmarshal(raw, &data); err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{"kind": category, "feed_kind": kind, "source": source, "source_url": url, "filename": filename, "sha256": hash, "observed_at": observed, "imported_at": imported, "record_count": total, "returned_count": len(data), "truncated": len(data) == 10000, "data": data})
+		result = append(result, map[string]any{"kind": category, "feed_kind": kind, "source": source, "source_url": url, "filename": filename, "sha256": hash, "observed_at": observed, "imported_at": imported, "record_count": total, "returned_count": len(data), "truncated": category != issOEMKind && len(data) == 10000, "data": data})
 	}
 	return result, rows.Err()
 }

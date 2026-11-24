@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS pull_runs (
 );
 CREATE INDEX IF NOT EXISTS pull_provider_history ON pull_runs(provider,id DESC);
 ALTER TABLE enrichment_imports DROP CONSTRAINT IF EXISTS enrichment_imports_kind_check;
-ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters','discos','space-track-tip'));
+ALTER TABLE enrichment_imports ADD CONSTRAINT enrichment_imports_kind_check CHECK (kind IN ('satcat','gcat','satcat-owners','satcat-sites','gcat-orgs','socrates','noaa-kp','noaa-f107','cdm','ll2','supgp','gfz-kp','noaa-alerts','satnogs-satellites','satnogs-transmitters','discos','space-track-tip','iss-oem'));
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS omm_import_id bigint REFERENCES imports(id);
 ALTER TABLE pull_runs ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS pull_import_history ON pull_runs(import_id,id DESC);

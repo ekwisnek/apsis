@@ -22,6 +22,7 @@ type Provider struct{ Name, Kind, Source, URL string }
 // Providers are invoked explicitly or by a deployment-configured scheduler.
 func Providers() []Provider {
 	return []Provider{
+		{issOEMKind, issOEMKind, issOEMSource, issOEMURL},
 		{spaceTrackTIPKind, spaceTrackTIPKind, spaceTrackTIPSource, spaceTrackTIPURL},
 		{spaceTrackGP, "omm-json", spaceTrackGPSource, spaceTrackQuery + "gp/DECAY_DATE/null-val/EPOCH/%3Enow-10/format/json/emptyresult/show"},
 		{spaceTrackSATCAT, "satcat", "usspacecom-space-track-satcat", spaceTrackQuery + "satcat/CURRENT/Y/NORAD_CAT_ID/%3E0/format/csv"},
@@ -281,7 +282,7 @@ func pullWithSnapshots(ctx context.Context, db *pgxpool.Pool, provider Provider,
 			if retry != nil && retry.After(next) {
 				next = *retry
 			}
-			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2" || provider.Kind == "discos" || spaceTrack) && time.Now().Before(next) {
+			if (!backfill || isCelestrakProvider(provider.Name) || satNOGSProvider(provider.Name) || provider.Kind == "ll2" || provider.Kind == "discos" || spaceTrack || provider.Kind == issOEMKind) && time.Now().Before(next) {
 				result.Reason = "request_floor"
 				if retry != nil && retry.After(previous.Add(floor)) {
 					result.Reason = "retry_after"

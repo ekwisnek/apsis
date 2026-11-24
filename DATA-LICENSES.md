@@ -2,6 +2,10 @@
 
 Apsis application code and third-party data have separate licensing concerns. Source references and hashes identify provenance; they are not a blanket grant of rights to every source's contents. The public Sources page and task-specific guides retain provider attribution and usage information.
 
+## NASA ISS trajectory
+
+NASA Johnson Space Center provides ISS Orbit Ephemeris Message data for public use. Apsis archives the original XML and retains normalized samples with source attribution. See [NASA ISS trajectory data](https://www.nasa.gov/spot-the-station/).
+
 ## Space-Track basic SSA data
 
 Tracking and Impact Prediction reports, GP, GP history, and SATCAT are credited to U.S. Space Command (USSPACECOM), via Space-Track.org. Apsis reports the provider's estimated time and timing uncertainty and retains snapshot provenance. Space-Track's published redistribution approval for basic SSA data covers TLEs/OMMs, SATCAT, and satellite decay and reentry data with appropriate citation. See [Space-Track sharing policy](https://www.space-track.org/documentation#odr).
