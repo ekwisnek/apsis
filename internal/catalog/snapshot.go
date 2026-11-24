@@ -50,6 +50,8 @@ var snapshotDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func snapshotExtension(kind string) string {
 	switch kind {
+	case issOEMKind:
+		return ".xml"
 	case "discos", spaceTrackTIPKind:
 		return ".json"
 	case "omm-json":
@@ -133,6 +135,15 @@ func SaveSnapshot(root, rawPath string, metadata Snapshot) (string, error) {
 		a := DISCOSAttribution()
 		a.Changes = "Private archive wrapper preserves each paginated HTTP response as base64-encoded exact bytes. Not for redistribution."
 		metadata.Attribution = &a
+	}
+	if metadata.Kind == issOEMKind {
+		metadata.Attribution = &DataAttribution{
+			Title:     "International Space Station Trajectory Data",
+			Creator:   "NASA Johnson Space Center",
+			SourceURL: issOEMPage,
+			Changes:   "Source XML archived unchanged.",
+			Notice:    "NASA makes the ISS trajectory available for public use.",
+		}
 	}
 	if isSpaceTrackProvider(metadata.Provider) {
 		metadata.Attribution = &DataAttribution{

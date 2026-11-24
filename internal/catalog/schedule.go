@@ -27,6 +27,8 @@ func PolicyMinimum(provider string) time.Duration {
 	switch provider {
 	case spaceTrackTIPKind, spaceTrackGP, spaceTrackGPHistory:
 		return time.Hour
+	case issOEMKind:
+		return 12 * time.Hour
 	case spaceTrackSATCAT:
 		return 24 * time.Hour
 	case "discos-objects":

@@ -120,6 +120,16 @@ func New(db *pgxpool.Pool, options ...Settings) http.Handler {
 		}
 		write(w, data)
 	})
+	mux.HandleFunc("GET /api/iss-oem", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		data, err := catalog.AnalysisSources(ctx, db, "iss-oem", 0)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		write(w, data)
+	})
 	mux.HandleFunc("GET /api/supgp", func(w http.ResponseWriter, r *http.Request) {
 		id, e := strconv.ParseInt(r.URL.Query().Get("object"), 10, 64)
 		if e != nil || id < 1 || id > 999999999 {

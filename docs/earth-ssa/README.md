@@ -101,6 +101,16 @@ Related-object discovery separates shared recorded launch identifiers from infer
 
 Sources & briefing compares confirmed source facts while retaining unresolved/rejected associations. Conflicts are preserved rather than resolved by majority vote. Its briefing is deterministic, not an LLM response. A real LLM integration remains deferred. [Private watchlists and in-app alerts](../alerts/README.md) monitor retained public data; local accounts scope saved work to its owner.
 
+## NASA ISS ephemeris
+
+Apsis retains the public NASA Johnson Space Center ISS Orbit Ephemeris Message (OEM) as source XML. Pull the `iss-oem` provider explicitly. Apsis enforces a 12-hour minimum between attempts:
+
+```sh
+docker compose exec app apsis pull --provider iss-oem
+```
+
+In Explore, select ISS (NORAD 25544), expand **NASA ISS trajectory**, and select **Compare with NASA ephemeris**. The result compares the catalog's current GP and a retained nominal ISS SupGP solution when available. It uses published NASA samples over a 90-minute window near the GP epoch, clipped to available coverage. All positions are evaluated at common UTC instants. Cesium rotates the TEME and EME2000 positions to common Earth-fixed axes using its default Earth orientation approximation and treating EME2000 as ICRF. The comparison shows RMS and sampled maximum separation, sample counts, element epochs, NASA issue time and the archive hash. No interpolation, covariance analysis or propagation beyond the retained OEM samples is used. See [NASA ISS trajectory data](https://www.nasa.gov/spot-the-station/).
+
 ## Space-Track ingestion
 
 Apsis can pull Space-Track Tracking and Impact Prediction (TIP) reports, current GP, current official SATCAT, and bounded GP history. Add the account email and password to the Git-ignored `.env` file:
