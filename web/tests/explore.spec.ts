@@ -43,3 +43,42 @@ test('theme preference persists and the compact header fits mobile', async ({pag
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
+
+test('large catalogs render points progressively and keep the full catalog searchable', async ({page}) => {
+  const size = 2049;
+  await page.route('**/api/catalog', async route => {
+    const response = await route.fetch();
+    const [record] = await response.json();
+    const catalog = Array.from({length: size}, (_, index) => {
+      const id = 80000 + index;
+      return {...record, id, omm: {...record.omm, NORAD_CAT_ID: id, OBJECT_NAME: `Fixture ${id}`}};
+    });
+    await route.fulfill({response, json: catalog});
+  });
+  await page.addInitScript(() => {
+    const partialFrames: string[] = [];
+    Object.assign(window, {partialFrames});
+    const observer = new MutationObserver(() => {
+      const status = document.querySelector('#render-count')?.textContent ?? '';
+      if (status.includes('Loading globe') && /^[1-9][\d,]* propagated/.test(status)) {
+        partialFrames.push(status);
+        // Search on the first partial frame for the final record, which is
+        // outside the first propagation batch.
+        if (partialFrames.length === 1) {
+          const search = document.querySelector<HTMLInputElement>('#search')!;
+          search.value = '82048';
+          search.dispatchEvent(new Event('input', {bubbles: true}));
+          document.querySelector<HTMLButtonElement>('#results button')?.click();
+        }
+      }
+    });
+    observer.observe(document, {subtree: true, childList: true});
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#results button')).toHaveText(/Fixture 82048/);
+  await expect(page.locator('#details')).toContainText('NORAD 82048');
+  await expect(page.locator('#render-count')).toHaveText(`${size.toLocaleString('en-US')} propagated · ${size.toLocaleString('en-US')} shown`);
+  const partialFrames = await page.evaluate(() => (window as Window & {partialFrames?: string[]}).partialFrames);
+  expect(partialFrames?.[0]).toMatch(/^[1-9][\d,]* propagated · [1-9][\d,]* shown/);
+});

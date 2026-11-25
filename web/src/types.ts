@@ -10,5 +10,5 @@ export interface EnrichmentObservation {
 export interface Decision {id:number;observation_id:number;object_id:number;action:'approve'|'reject';reviewer:string;reason:string;decided_at:string}
 export interface ResolvedName {code:string;name:string;namespace:string;source:string;sha256:string;observed_at:string}
 export interface Settings {fresh_hours:number;stale_hours:number}
-export type WorkerRequest = {type:'init';records:CatalogRecord[]} | {type:'override';index:number;record:CatalogRecord|null} | {type:'tick';time:number;version:number};
-export interface Positions {type:'positions';time:number;version:number;positions:Float64Array;errors:Uint8Array;failed:number}
+export type WorkerRequest = {type:'init';elements:OMM[]} | {type:'override';index:number;record:CatalogRecord|null} | {type:'tick';time:number;version:number;range?:{start:number;end:number}};
+export interface Positions {type:'positions';time:number;version:number;positions:Float64Array;errors:Uint8Array;start:number}
