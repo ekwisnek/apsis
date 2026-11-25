@@ -41,7 +41,11 @@ let viewer:CesiumWidget,positions:Float64Array|undefined,errors:Uint8Array|undef
 let shown:boolean[]=[],histories:History[]=[],observations:EnrichmentObservation[]=[];
 let historical:{element:History;previousTime:number;previousPaused:boolean;captured?:boolean}|null=null;
 const worker=new Worker(new URL('./propagation.worker.ts',import.meta.url),{type:'module'});
-const points:PointPrimitive[]=[];
+const points:(PointPrimitive|undefined)[]=[];
+const pointCollections:PointPrimitiveCollection[]=[];
+const firstBatchSize=256, laterBatchSize=1024, pointsPerCollection=2048, initialFrameBudgetMs=6;
+let initialRender:{time:number;version:number;next:number;processed:Uint8Array;count:number;failed:number}|undefined;
+let visiblePoints=0, markedFirstPoints=false;
 let focusRequested:number|null=null,globeRequest=0;
 document.querySelector('.analysis-navigation')!.innerHTML=`<label class="analysis-tool-mobile" for="analysis-tool-picker">Analysis tool<select id="analysis-tool-picker">${ANALYSIS_GROUPS.map(g=>`<optgroup label="${g.label}">${g.tools.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</optgroup>`).join('')}</select></label>${ANALYSIS_GROUPS.map(g=>`<section class="analysis-category"><h3>${g.label}</h3>${g.tools.map(([id,label,description])=>`<button type="button" data-tool="${id}">${label}<small>${description}</small></button>`).join('')}</section>`).join('')}`;
 for(const tool of SSA_TOOLS){const section=document.createElement('section');section.id=`workspace-${tool}`;section.hidden=true;section.innerHTML='<p class="hint">Loading analysis tools…</p>';el('ssa-tools').append(section)}
@@ -83,17 +87,142 @@ function activeRecord():CatalogRecord|null {
  return historical?{...current,epoch:historical.element.epoch,omm:historical.element.omm}:current;
 }
 function setTime(time:number){simulationTime=time;version++;tick()}
+function globeTime(){return initialRender?.version===version?initialRender.time:simulationTime}
 function updateAge(){
  const r=activeRecord();if(!r)return;
- el('age').textContent=ageText(r.epoch,simulationTime);
+ el('age').textContent=ageText(r.epoch,globeTime());
  const state=freshness(r.epoch,Date.now(),settings);
  el('freshness').className=`freshness ${state}`;
  el('freshness').textContent=`${state==='future'?'Future epoch':state[0].toUpperCase()+state.slice(1)} at current UTC · ${ageText(r.epoch,Date.now())}`;
  el('propagation-status').textContent=errors&&selected!==null&&errors[selected]?`Position unavailable at simulation time. ${propagationMessage(errors[selected])} Element age may affect model validity.`:'';
 }
+function beginInitialRender(){
+ initialRender={time:simulationTime,version,next:0,processed:new Uint8Array(catalog.length),count:0,failed:0};
+ positions=new Float64Array(catalog.length*3).fill(NaN);
+ errors=new Uint8Array(catalog.length);
+ points.forEach(point=>{if(point)point.show=false});
+ visiblePoints=0;
+ viewer.clock.currentTime=JulianDate.fromDate(new Date(simulationTime));
+ renderCount();
+}
 function tick(){
- el('clock').textContent=dateText(simulationTime);el('analysis-time').textContent=`Simulation: ${dateText(simulationTime)} · ${paused?'Paused':'Running'}`;updateAge();
- if(busy||!catalog.length)return;busy=true;worker.postMessage({type:'tick',time:simulationTime,version});
+ const displayTime=globeTime();
+ el('clock').textContent=dateText(displayTime);el('analysis-time').textContent=`Simulation: ${dateText(displayTime)} · ${paused?'Paused':'Running'}`;updateAge();
+ if(busy||!catalog.length)return;
+ if(!initialRender){
+  busy=true;
+  worker.postMessage({type:'tick',time:simulationTime,version});
+  return;
+ }
+ if(initialRender.version!==version)beginInitialRender();
+ const progress=initialRender;
+ const priority=focusRequested??selected;
+ const batchEnd=Math.min(progress.next+(progress.next===0?firstBatchSize:laterBatchSize),catalog.length);
+ const prioritize=priority!==null&&!progress.processed[priority]&&priority>=batchEnd;
+ const start=prioritize?priority:progress.next;
+ const end=prioritize?start+1:batchEnd;
+ if(!prioritize)progress.next=end;
+ if(focusRequested!==null&&progress.processed[focusRequested])focusGlobe();
+ busy=true;
+ worker.postMessage({type:'tick',time:progress.time,version,range:{start,end}});
+}
+function renderCount(){
+ let failed=initialRender?.failed??0;
+ if(!initialRender&&errors)for(const error of errors)if(error)failed++;
+ const processed=initialRender?.count??errors?.length??0;
+ const progress=initialRender?` · Loading globe (${processed.toLocaleString()} of ${catalog.length.toLocaleString()})`:'';
+ el('render-count').textContent=`${(processed-failed).toLocaleString()} propagated · ${visiblePoints.toLocaleString()} shown${failed?` · ${failed.toLocaleString()} unavailable`:''}${progress}`;
+}
+function stylePoint(index:number){
+ const point=points[index];
+ if(!point)return;
+ point.color=orbitColors[orbitAt(index)];
+ point.pixelSize=index===selected?9:3;
+ point.outlineWidth=index===selected?2:0;
+}
+const pointPosition=new Cartesian3();
+function positionPoint(index:number){
+ let point=points[index];
+ const valid=positions&&Number.isFinite(positions[index*3]);
+ if(valid&&positions){
+  const offset=index*3;
+  Cartesian3.fromElements(positions[offset],positions[offset+1],positions[offset+2],pointPosition);
+  if(point)point.position=pointPosition;
+  else{
+   const group=Math.floor(index/pointsPerCollection);
+   const collection=pointCollections[group]??=viewer.scene.primitives.add(new PointPrimitiveCollection());
+   point=points[index]=collection.add({id:index,position:pointPosition,outlineColor:Color.WHITE,show:false});
+   stylePoint(index);
+  }
+ }
+ if(point&&initialRender){
+  const visible=!!valid&&shown[index];
+  visiblePoints+=Number(visible)-Number(point.show);
+  point.show=visible;
+ }
+}
+function focusGlobe(){
+ if(focusRequested===null)return;
+ const index=focusRequested;
+ focusRequested=null;
+ const point=points[index];
+ if(!point||!positions||!Number.isFinite(positions[index*3]))return;
+ const p=viewer.scene.ellipsoid.cartesianToCartographic(point.position);
+ viewer.camera.flyTo({destination:Cartesian3.fromRadians(p.longitude,p.latitude,Math.max(MIN_ORBITAL_ALTITUDE,Math.min(MAX_ORBITAL_ALTITUDE,p.height+23_000_000))),orientation:{heading:0,pitch:-Math.PI/2,roll:0},duration:1});
+}
+function nextGlobeFrame(callback:()=>void){
+ if(document.hidden)setTimeout(callback,0);
+ else requestAnimationFrame(callback);
+}
+function receivePositions(data:Positions){
+ if(data.version!==version){busy=false;tick();return}
+ if(initialRender&&positions&&errors){
+  applyInitialBatch(data,0);
+  return;
+ }
+ busy=false;
+ positions=data.positions;errors=data.errors;
+ viewer.clock.currentTime=JulianDate.fromDate(new Date(data.time));
+ for(let index=0;index<catalog.length;index++)positionPoint(index);
+ updateVisibility();updateAge();focusGlobe();
+}
+function applyInitialBatch(data:Positions,offset:number){
+ if(data.version!==version){busy=false;tick();return}
+ const progress=initialRender!, batchPositions=positions!, batchErrors=errors!;
+ const deadline=performance.now()+initialFrameBudgetMs;
+ while(offset<data.errors.length){
+  const index=data.start+offset, xyz=offset*3;
+  batchPositions[index*3]=data.positions[xyz];
+  batchPositions[index*3+1]=data.positions[xyz+1];
+  batchPositions[index*3+2]=data.positions[xyz+2];
+  batchErrors[index]=data.errors[offset];
+  if(!progress.processed[index]){
+   progress.processed[index]=1;
+   progress.count++;
+   if(data.errors[offset])progress.failed++;
+  }
+  positionPoint(index);
+  offset++;
+  if(offset%16===0&&performance.now()>=deadline)break;
+ }
+ if(!markedFirstPoints&&visiblePoints){
+  markedFirstPoints=true;
+  performance.mark('apsis:globe-first-points');
+ }
+ if(focusRequested!==null&&progress.processed[focusRequested])focusGlobe();
+ if(progress.count===catalog.length){
+  initialRender=undefined;
+  performance.mark('apsis:globe-ready');
+ }
+ renderCount();
+ updateAge();
+ el('notice').textContent=imageryWarning;
+ if(offset<data.errors.length&&initialRender){
+  nextGlobeFrame(()=>applyInitialBatch(data,offset));
+ }else{
+  busy=false;
+  if(initialRender)tick();
+ }
 }
 function updateVisibility(){
  const type=el<HTMLSelectElement>('type-filter').value,age=el<HTMLSelectElement>('freshness-filter').value;
@@ -102,10 +231,13 @@ function updateVisibility(){
  shown=catalog.map((r,i)=>{const key=orbitAt(i);counts[key]++;return enabledOrbits.has(key)&&matches(r,type,age,Date.now(),settings,facets)});
  for(const key of orbitKeys)el('orbit-options').querySelector<HTMLElement>(`[data-orbit-count="${key}"]`)!.textContent=counts[key].toLocaleString();
  el('orbit-selection').textContent=enabledOrbits.size===orbitKeys.length?'All selected':enabledOrbits.size?`${enabledOrbits.size} selected`:'None selected';
- points.forEach((p,i)=>{p.show=shown[i]&&!!positions&&Number.isFinite(positions[i*3])});
- const unavailable=errors?Array.from(errors).filter(Boolean).length:0;
- const success=errors?errors.length-unavailable:0;
- el('render-count').textContent=`${success.toLocaleString()} propagated · ${shown.filter((v,i)=>v&&positions&&Number.isFinite(positions[i*3])).length.toLocaleString()} shown${unavailable?` · ${unavailable.toLocaleString()} unavailable`:''}`;
+ visiblePoints=0;
+ points.forEach((point,index)=>{
+  if(!point)return;
+  point.show=shown[index]&&!!positions&&Number.isFinite(positions[index*3]);
+  if(point.show)visiblePoints++;
+ });
+ renderCount();
  el('filter-chips').innerHTML=['type','freshness',...facetFields].flatMap(field=>{const select=el<HTMLSelectElement>(`${field}-filter`);if(!select.value)return [];const text=select.selectedOptions[0]?.text||select.value;return [`<button data-clear="${field}" title="Remove ${escape(text)} filter" aria-label="Remove ${escape(text)} filter">${escape(text)} ×</button>`]}).join('');
 }
 function list(){
@@ -127,21 +259,21 @@ function orbitalFields(){
 function restoreHistory(redraw=true){
  if(!historical||selected===null)return;
  const previous=historical;historical=null;version++;
- worker.postMessage({type:'override',index:selected,record:null});simulationTime=previous.previousTime;pause(previous.previousPaused);points[selected].color=orbitColors[orbitAt(selected)];
+ worker.postMessage({type:'override',index:selected,record:null});simulationTime=previous.previousTime;pause(previous.previousPaused);stylePoint(selected);
  if(redraw){el('details').querySelector('h2')!.textContent=catalog[selected].omm.OBJECT_NAME;el('details').querySelector('.designation')!.textContent=catalog[selected].omm.OBJECT_ID??'—';orbitalFields();updateVisibility();list();tick();el('history-timeline').innerHTML=renderTimeline(histories,historyMetric)}
 }
 function chooseHistory(id:number){
  if(selected===null)return;const element=histories.find(h=>h.element_id===id);if(!element)return;
  historical={element,captured:element.element_id<0,previousTime:historical?.previousTime??simulationTime,previousPaused:historical?.previousPaused??paused};
- version++;worker.postMessage({type:'override',index:selected,record:activeRecord()});pause(true);simulationTime=Date.parse(element.epoch);points[selected].color=orbitColors[orbitAt(selected)];orbitalFields();updateVisibility();list();tick();
+ version++;worker.postMessage({type:'override',index:selected,record:activeRecord()});pause(true);simulationTime=Date.parse(element.epoch);stylePoint(selected);orbitalFields();updateVisibility();list();tick();
  if(document.getElementById('history-scrub')){const rows=uniqueHistory(histories),index=rows.findIndex(h=>h.element_id===id);el<HTMLInputElement>('history-scrub').value=String(index);el('history-value').textContent=`${dateText(element.epoch)} · ${orbitalMetric(element,historyMetric).toFixed(3)}`;el('history-timeline').querySelector<HTMLButtonElement>('[data-history]')!.dataset.history=String(id);el('history-chart').querySelectorAll('circle').forEach((circle,i)=>circle.setAttribute('r',i===index?'5':'3'))}
 }
 async function select(index:number){
  analysis?.clearTrack();ssa?.clearOverlay();
  restoreHistory(false);
- if(selected!==null){points[selected].color=orbitColors[orbitAt(selected)];points[selected].pixelSize=3;points[selected].outlineWidth=0}
+ const previous=selected;
  ageHelpPinned=false;
- selected=index;points[index].pixelSize=9;points[index].outlineColor=Color.WHITE;points[index].outlineWidth=2;histories=[];observations=[];
+ selected=index;if(previous!==null)stylePoint(previous);stylePoint(index);histories=[];observations=[];
  const token=++selectionToken,r=catalog[index];
  el('details').innerHTML=`<span class="tag">NORAD ${r.id}</span><h2>${escape(r.omm.OBJECT_NAME)}</h2><p class="designation">${escape(r.omm.OBJECT_ID)}</p><div class="object-analysis-actions"><button id="analyze-object" class="subtle-button" type="button">Analyze object</button><button id="analyze-object-passes" class="subtle-button" type="button">Find passes</button></div><p id="selection-filtered" class="hint"></p><div class="age"><div class="age-label"><span>Element-set age at simulation time</span><span class="age-help"><button id="age-info" type="button" aria-label="About element-set age" aria-describedby="age-tooltip" aria-expanded="false">i</button><span id="age-tooltip" class="age-tooltip" role="tooltip" hidden>Displayed age uses simulation time. Freshness uses current UTC, including during historical playback.<br><br>Fresh: ≤${settings.fresh_hours} hours. Aging: ≤${settings.stale_hours} hours. Stale: older. Future epochs are reported separately. These age indicators do not guarantee positional accuracy.<small id="freshness"></small></span></span></div><strong id="age"></strong></div><p id="history-mode" class="hint"></p><p id="propagation-status" role="status" class="hint"></p><section id="enrichment" aria-live="polite"><p class="hint">Loading enrichment…</p></section><section id="satnogs" aria-live="polite"></section><section id="discos" aria-live="polite"></section>${r.id===25544?'<section id="iss-oem"></section>':''}<details class="inspector-disclosure"><summary>Orbital elements</summary><dl id="orbital-fields"></dl></details><details class="inspector-disclosure"><summary>Orbital history & sources</summary><button id="analyze-history" class="subtle-button" type="button">Open full history</button><button id="return-latest" class="subtle-button" hidden>Return to latest elements</button><div id="history-timeline"></div><div id="history" aria-live="polite">Loading provenance…</div></details>`;
  if(r.id===25544)setupISSOEM(el('iss-oem'),r);
@@ -200,26 +332,37 @@ async function reviewHistory(button:HTMLButtonElement){
  try{const response=await fetch(`/api/reviews/${button.dataset.reviewHistory}`);if(!response.ok)throw new Error();const history:Decision[]=await response.json();if(token!==selectionToken)return;target.innerHTML=history.map(d=>`<p>${escape(d.action)} · NORAD ${d.object_id}<br>${escape(d.reviewer)} · ${escape(d.decided_at)}<br>${escape(d.reason)}</p>`).join('')||'No manual decisions';target.hidden=false}catch{target.textContent='Could not load decision history.';target.hidden=false}
 }
 async function start(){
- const settingsResponse=await fetch('/api/settings');if(!settingsResponse.ok)throw new Error('Could not load freshness settings');settings=await settingsResponse.json();
+ performance.mark('apsis:catalog-request');
+ const catalogPromise=fetch('/api/catalog').then(async response=>{
+  if(!response.ok)throw new Error('Could not load the catalog. Check the database and reload.');
+  performance.mark('apsis:catalog-headers');
+  const records:CatalogRecord[]=await response.json();
+  performance.mark('apsis:catalog-parsed');
+  return records;
+ });
+ const settingsPromise=fetch('/api/settings').then(response=>{
+  if(!response.ok)throw new Error('Could not load freshness settings');
+  return response.json();
+ });
+ const labelsPromise=fetch('/api/filter-labels').then(response=>response.ok?response.json():{}).catch(()=>({}));
+ const loaded=Promise.all([catalogPromise,settingsPromise,labelsPromise]);
  viewer=new CesiumWidget('globe',{baseLayer:false,skyBox:false,skyAtmosphere:new SkyAtmosphere(),scene3DOnly:true,terrainProvider:new EllipsoidTerrainProvider(),shouldAnimate:false});
  viewer.scene.backgroundColor=Color.fromCssColorString('#080e18');viewer.scene.globe.baseColor=Color.fromCssColorString('#183c4c');
  configureOrbitalGlobe(viewer);viewer.useDefaultRenderLoop=workspace.view==='explore';
  void addLocalEarthTexture(viewer).catch(error=>{imageryWarning='Earth imagery is unavailable. The catalog remains usable.';el('notice').textContent=imageryWarning;console.warn('Earth texture could not be loaded',error)});
- const collection=viewer.scene.primitives.add(new PointPrimitiveCollection());
- const [response,labels]=await Promise.all([fetch('/api/catalog'),fetch('/api/filter-labels').then(r=>r.ok?r.json():{}).catch(()=>({}))]);filterLabels=labels;if(!response.ok)throw new Error('Could not load the catalog. Check the database and reload.');
- catalog=await response.json();catalogOrbits=catalog.map(r=>orbitClass(r.omm));populateFacetFilters();el('count').textContent=catalog.length.toLocaleString();
-
- catalog.forEach((_,i)=>points.push(collection.add({id:i,position:Cartesian3.ZERO,color:orbitColors[catalogOrbits[i]],pixelSize:3,show:false})));
- worker.postMessage({type:'init',records:catalog});
+ [catalog,settings,filterLabels]=await loaded;
+ catalogOrbits=catalog.map(r=>orbitClass(r.omm));populateFacetFilters();el('count').textContent=catalog.length.toLocaleString();
+ let firstBatchReceived=false;
  worker.onmessage=({data}:MessageEvent<Positions>)=>{
-  busy=false;if(data.version!==version){tick();return}
-  positions=data.positions;errors=data.errors;
-  points.forEach((point,i)=>{if(Number.isFinite(data.positions[i*3]))point.position=new Cartesian3(data.positions[i*3],data.positions[i*3+1],data.positions[i*3+2])});
-  viewer.clock.currentTime=JulianDate.fromDate(new Date(data.time));updateVisibility();updateAge();
-  if(focusRequested!==null){const i=focusRequested;focusRequested=null;if(Number.isFinite(data.positions[i*3])){const p=viewer.scene.ellipsoid.cartesianToCartographic(points[i].position);viewer.camera.flyTo({destination:Cartesian3.fromRadians(p.longitude,p.latitude,Math.max(MIN_ORBITAL_ALTITUDE,Math.min(MAX_ORBITAL_ALTITUDE,p.height+23_000_000))),orientation:{heading:0,pitch:-Math.PI/2,roll:0},duration:1})}}
-
-  el('notice').textContent=imageryWarning;
+  if(!firstBatchReceived){
+   firstBatchReceived=true;
+   performance.mark('apsis:globe-first-batch');
+  }
+  if(!initialRender){receivePositions(data);return}
+  // Apply one bounded batch per frame and keep at most one batch in flight.
+  nextGlobeFrame(()=>receivePositions(data));
  };
+ worker.postMessage({type:'init',elements:catalog.map(record=>record.omm)});
  analysis=setupAnalysis(viewer,filteredCatalog,(id,time,captured)=>showOnGlobe(id,time,undefined,captured),()=>simulationTime,settings.stale_hours,{explore:()=>workspace.navigate('explore'),passes:()=>workspace.navigate('analysis','passes'),selected:selectedRecord,scope:exploreScope});
  investigations.register('passes',analysis.passAdapter);investigations.register('changes',analysis.digestAdapter);
  ssa=setupSSA(viewer,{catalog:()=>catalog,filtered:filteredCatalog,scope:exploreScope,selected:selectedRecord,time:()=>simulationTime,show:(id,time,record)=>showOnGlobe(id,time,undefined,record),navigate:(view,tool)=>workspace.navigate(view,tool),register:(tool,adapter)=>investigations.register(tool,adapter)});
@@ -230,7 +373,7 @@ async function start(){
  const handler=new ScreenSpaceEventHandler(viewer.scene.canvas);
  handler.setInputAction((event:{position:Cartesian2})=>{if(ssa?.pick(event.position)||analysis?.pick(event.position))return;const hit=viewer.scene.pick(event.position);if(hit&&Number.isInteger(hit.id))void select(hit.id)},ScreenSpaceEventType.LEFT_CLICK);
  if(!catalog.length){updateVisibility();list();tick();el('notice').textContent='No objects yet. Import an OMM snapshot or configure catalog pulls to begin.';el('render-count').textContent='Empty catalog';return}
- updateVisibility();list();tick();
+ beginInitialRender();updateVisibility();list();tick();
 }
 worker.onerror=()=>{busy=false;el('notice').textContent='Propagation worker failed. Reload to retry.'};
 el('search').addEventListener('input',list);
