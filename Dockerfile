@@ -14,7 +14,7 @@ COPY internal ./internal
 COPY --from=browser /src/internal/server/dist ./internal/server/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /apsis ./cmd/apsis
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates && adduser -D -u 10001 apsis
 LABEL org.opencontainers.image.title="Apsis" org.opencontainers.image.licenses="MIT"
 COPY LICENSE DATA-LICENSES.md /usr/share/doc/apsis/
