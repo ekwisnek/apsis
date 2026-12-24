@@ -1,0 +1,9 @@
+# Cluster-wide Helm release, installed separately from the Apsis Kustomization.
+# Credentials come from the precreated operator-oauth Secret.
+operatorConfig:
+  hostname: homelab-k3s-operator
+  defaultTags: ["tag:k8s-operator"]
+proxyConfig:
+  defaultTags: "tag:k8s"
+apiServerProxyConfig:
+  mode: "false"

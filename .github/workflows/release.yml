@@ -1,0 +1,111 @@
+name: Release image
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        name: Require a SemVer tag on main history
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          version=$(python3 scripts/release/version.py "$GITHUB_REF_NAME")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+
+  publish:
+    needs: [validate, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      # No checkout, build or application execution in the write-capable job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-image
+      - name: Verify image identity
+        run: |
+          docker load -i image.tar
+          docker image inspect apsis:ci | jq -e '
+            .[0] | .Os == "linux" and .Architecture == "amd64" and
+            .Config.User == "apsis" and
+            .Config.Labels["org.opencontainers.image.revision"] == env.GITHUB_SHA and
+            .Config.Labels["org.opencontainers.image.version"] == env.VERSION and
+            .Config.Labels["org.opencontainers.image.source"] == (env.GITHUB_SERVER_URL + "/" + env.GITHUB_REPOSITORY)'
+      - name: Publish exact version to GHCR
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          repo=${GITHUB_REPOSITORY,,}
+          image=ghcr.io/$repo
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          # Fail closed on auth or transport errors. Only a missing tag permits a push.
+          token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull,push" | jq -er .token)
+          echo "::add-mask::$token"
+          status=$(curl -sSI -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/$repo/manifests/$VERSION")
+          if [[ $status != 404 ]]; then
+            echo "::error::Cannot publish $image:$VERSION (registry HTTP $status, expected 404)"
+            exit 1
+          fi
+          docker tag apsis:ci "$image:$VERSION"
+          docker push "$image:$VERSION" | tee push.log
+          digest=$(awk '$2 == "digest:" {print $3}' push.log)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "### $image:$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$image@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest public image provenance
+        if: github.event.repository.private == false
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest public image SBOM
+        if: github.event.repository.private == false
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: image.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - if: always()
+        run: docker logout ghcr.io

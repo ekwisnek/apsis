@@ -10,32 +10,28 @@ runs never fetch provider data.
 ## GitHub-hosted checks
 
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on pushes to `main`
-and `ci/**`, all pull requests, and manual workflow dispatch. It uses hosted
-Ubuntu 24.04 runners, Node 22, Go 1.24 and PostgreSQL 17, matching deployment's
+and `ci/**`, pull requests, merge queues, manual dispatch and [release tags](../releases/README.md). It uses hosted
+Ubuntu 24.04 runners, Node 22, Go 1.26 and PostgreSQL 17, matching deployment's
 language/database major versions.
 
 | Check | Coverage |
 | --- | --- |
-| Browser checks | Application/test TypeScript checks, five calculation/validation suites under Node's test runner, production Vite build |
+| Browser checks | npm high/critical audit, application/test TypeScript checks, five calculation/validation suites under Node's test runner, production Vite build |
 | Go and PostgreSQL | `go vet`, race-enabled Go unit/integration tests, coverage report, embedded Go executable build |
 | Chromium integration | Real embedded executable and seeded PostgreSQL; anonymous access boundaries, login/profile/admin navigation/logout, moving catalog, orbit visibility, the Investigations tab, private saves/conflicts and ad-hoc capture into saved work, history capture/export/reproduction, themes/mobile and public pages |
-| Docker packaging | Production Dockerfile build; non-root executable, actual PostgreSQL fixture import, embedded HTML, health and catalog responses on an internal Docker network |
+| Docker packaging | Workflow lint, SemVer tests, production image build, SPDX SBOM, Trivy scan, non-root executable, actual PostgreSQL fixture import, embedded HTML, health and catalog responses on an internal Docker network |
 | CI ready | Always evaluates all four preceding job results; fails if any failed, was canceled, or was skipped |
 
-The workflow has read-only repository permissions, disables persisted checkout
+The CI workflow has read-only repository permissions, disables persisted checkout
 credentials, pins actions to commit hashes, and cancels superseded runs. It does
 not deploy, publish images, change branch protection, or need repository secrets.
 PR code runs through `pull_request`, never `pull_request_target`.
 
-**Future branch protection:** select the check named **CI ready** after its first
-successful hosted run. Keep that job name stable. The underlying jobs may evolve
-without changing the required check. No protection rule is created automatically.
-Commit and push the workflow to activate hosted execution; local validation is
-not evidence of a completed GitHub-hosted run. Fork PRs may require approval under
-the repository's GitHub Actions settings. Hosted runner availability/billing is
-managed in those settings, independently of this workflow.
+Require **CI ready** on `main`. Fork PRs may require approval under GitHub
+Actions settings. The separate release workflow calls this same suite and
+grants registry write access only to its final publication job.
 
-Artifacts are retained for seven days: Go logs/coverage, Playwright HTML/JUnit
+The release image archive expires after one day. Seven-day artifacts include Go logs/coverage, Playwright HTML/JUnit
 reports and failure traces/screenshots/videos, server logs, and container check
 outputs. Browser build assets and the test executable pass between jobs as
 artifacts from the same workflow run. PostgreSQL is fresh in each test job, and
