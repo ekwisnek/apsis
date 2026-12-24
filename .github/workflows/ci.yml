@@ -4,7 +4,13 @@ on:
   push:
     branches: [main, 'ci/**']
   pull_request:
+  merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -19,14 +25,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - run: npm audit --audit-level=high
+        working-directory: web
       - run: npm ci
         working-directory: web
       - run: npm run typecheck
@@ -35,7 +43,7 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-dist
           path: internal/server/dist/
@@ -49,45 +57,46 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_USER: apsis_test
           POSTGRES_PASSWORD: apsis_test
           POSTGRES_DB: apsis_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U apsis_test -d apsis_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U apsis_test -d apsis_test"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       APSIS_TEST_DATABASE_URL: postgres://apsis_test:apsis_test@127.0.0.1:5432/apsis_test?sslmode=disable
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.24.x'
+          go-version: '1.26.x'
           cache-dependency-path: go.sum
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: browser-dist
           path: internal/server/dist/
+      - run: go mod verify
       - name: Vet
         run: go vet ./...
       - name: Race tests, integrations and coverage
         run: bash scripts/test-backend.sh
       - name: Build embedded application
         run: CGO_ENABLED=0 go build -trimpath -o bin/apsis-test ./cmd/apsis
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-application
           path: bin/apsis-test
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: go-test-results
@@ -101,27 +110,27 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_USER: apsis_test
           POSTGRES_PASSWORD: apsis_test
           POSTGRES_DB: apsis_e2e_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U apsis_test -d apsis_e2e_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U apsis_test -d apsis_e2e_test"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       APSIS_TEST_DATABASE_URL: postgres://apsis_test:apsis_test@127.0.0.1:5432/apsis_e2e_test?sslmode=disable
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-application
           path: bin/
@@ -133,7 +142,7 @@ jobs:
       - name: Seed offline fixture and run browser tests
         run: npm run test:e2e
         working-directory: web
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: browser-test-results
@@ -148,21 +157,46 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Lint GitHub Actions workflows
+        run: |
+          docker run --rm --network none -v "$PWD/.github:/repo/.github:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            .github/workflows/*.yml
+      - run: python3 -B -m unittest discover -s scripts/release
       - name: Build deployment image
-        run: docker build --tag apsis:ci .
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        env:
+          VERSION: ${{ inputs.version || 'dev' }}
+        run: |
+          docker build --platform linux/amd64 --provenance=false --tag apsis:ci \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Verify deployment on an isolated network
         run: bash scripts/test-container.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Generate SBOM and fail on fixable high or critical vulnerabilities
+        run: bash scripts/release/scan.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref_type == 'tag' && inputs.version != ''
+        with:
+          name: release-image
+          path: |
+            test-results/image.tar
+            test-results/image.spdx.json
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: container-test-results
-          path: test-results/container-*
+          path: |
+            test-results/container-*
+            test-results/image.spdx.json
           retention-days: 7
 
   required:

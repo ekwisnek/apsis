@@ -1,0 +1,76 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: apsis
+spec:
+  secretName: apsis-tls
+  dnsNames: [apsis.ctrlplane.net]
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: apsis-edge
+  annotations:
+    networking.istio.io/service-type: ClusterIP
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: https
+      hostname: apsis.ctrlplane.net
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: apsis-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: apsis
+spec:
+  parentRefs:
+    - name: apsis-edge
+      sectionName: https
+  hostnames: [apsis.ctrlplane.net]
+  rules:
+    - filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
+        - name: apsis
+          port: 8080
+---
+# Select the gateway directly so only HTTPS goes to the tailnet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: apsis-tailnet
+  annotations:
+    tailscale.com/hostname: apsis-edge
+spec:
+  type: LoadBalancer
+  loadBalancerClass: tailscale
+  allocateLoadBalancerNodePorts: false
+  selector:
+    gateway.networking.k8s.io/gateway-name: apsis-edge
+  ports:
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 443

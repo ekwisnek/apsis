@@ -16,12 +16,12 @@ cleanup() {
 trap cleanup EXIT
 # Build dependencies may use the network; the test app and DB cannot reach any
 # upstream provider. No deployment Compose files or volumes participate.
-docker pull postgres:17-alpine
+docker pull postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$database" --network "$network" \
   --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_USER=apsis_test -e POSTGRES_PASSWORD=apsis_test -e POSTGRES_DB=apsis_test \
-  postgres:17-alpine >/dev/null
+  postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 >/dev/null
 for attempt in $(seq 1 30); do
   # The entrypoint starts a temporary socket-only server during initialization.
   # Wait for the final TCP listener used by the application container.

@@ -4,6 +4,9 @@ Start with the [project README](../README.md) for an overview, deployment, opera
 
 | Task | Guide |
 | --- | --- |
+| Try a scheduled deployment with Docker Compose | [Compose operations](compose/README.md) |
+| Publish and verify a versioned container | [Releases](releases/README.md) |
+| Deploy Apsis on homelab-k3s | [Kubernetes and Tailscale](../deploy/kubernetes/README.md) |
 | Import catalogs, enrich identities, configure upstream pulls | [Ingestion and provenance](ingestion/README.md) |
 | Diagnose failed, paused and deferred pulls | [Operational diagnostics](operations/README.md) |
 | Archive raw responses and seed without network access | [Snapshots and offline seeding](snapshots/README.md) |
