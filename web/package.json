@@ -15,7 +15,7 @@
   "dependencies": {
     "@cesium/engine": "22.3.0",
     "cesium": "1.135.0",
-    "flag-icons": "7.6.0",
+    "flag-icons": "7.9.0",
     "satellite.js": "6.0.1"
   },
   "devDependencies": {
