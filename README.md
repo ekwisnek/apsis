@@ -73,7 +73,7 @@ for demos if this directory already contains a live snapshot archive.
 | Connect restricted feeds | [Space-Track](docs/earth-ssa/README.md#space-track-ingestion) and [ESA DISCOS](docs/discos/README.md) |
 | Troubleshoot providers and manage raw archives | [Diagnostics](docs/operations/README.md) and [retention](docs/retention/README.md) |
 
-There are no default accounts or open registration. Enable HTTPS and secure
+There are no default accounts. Email signup is off by default. Enable HTTPS and secure
 cookies before sharing authenticated access. Keep database and raw snapshot
 backups private.
 

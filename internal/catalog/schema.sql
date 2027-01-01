@@ -289,3 +289,13 @@ CREATE TABLE IF NOT EXISTS discos_request_state (
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
  next_eligible timestamptz NOT NULL
 );
+
+-- Recovery addresses are verified independently of editable profile data.
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS recovery_email text UNIQUE;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS reset_digest text;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS reset_until timestamptz;
+CREATE TABLE IF NOT EXISTS app_signup_codes (
+    email_digest text PRIMARY KEY,
+    code_digest text NOT NULL,
+    expires_at timestamptz NOT NULL
+);

@@ -17,7 +17,7 @@ Open [http://localhost:8080](http://localhost:8080), or `http://<host-LAN-IP>:80
 
 This command **enables upstream ingestion** using [deploy/schedules.json](../../deploy/schedules.json). For offline development, use the base Compose file alone. All deployments consume alert and raw-retention configuration from [deploy/alerts.json](../../deploy/alerts.json) and [deploy/retention.json](../../deploy/retention.json).
 
-There are no default accounts or open registration. Follow [administrator bootstrap and account management](../accounts/README.md) to create the first administrator. Configure HTTPS and `APSIS_AUTH_COOKIE_SECURE=true` before sharing authenticated access.
+There are no default accounts. Email signup is off by default. Follow [administrator bootstrap and account management](../accounts/README.md) to create the first administrator. Configure HTTPS and `APSIS_AUTH_COOKIE_SECURE=true` before sharing authenticated access.
 
 Update an existing scheduled deployment with these commands.
 

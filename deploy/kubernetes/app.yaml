@@ -54,6 +54,24 @@ spec:
                   key: password
             - name: APSIS_AUTH_COOKIE_SECURE
               value: "true"
+            - name: APSIS_SELF_REGISTRATION
+              valueFrom:
+                secretKeyRef:
+                  name: apsis-email
+                  key: APSIS_SELF_REGISTRATION
+                  optional: true
+            - name: APSIS_EMAIL_FROM
+              valueFrom:
+                secretKeyRef:
+                  name: apsis-email
+                  key: APSIS_EMAIL_FROM
+                  optional: true
+            - name: APSIS_SMTP2GO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: apsis-email
+                  key: APSIS_SMTP2GO_API_KEY
+                  optional: true
             - name: APSIS_SNAPSHOT_DIR
               value: /snapshots
             - name: APSIS_ALERT_FILE
