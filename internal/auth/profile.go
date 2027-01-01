@@ -188,7 +188,7 @@ func Delete(ctx context.Context, db *pgxpool.Pool, actor, id int64, confirm stri
 	if _, err = tx.Exec(ctx, "DELETE FROM app_profiles WHERE user_id=$1", id); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE app_users SET deleted_at=now(),disabled=true,password_hash='',role=$2,must_change_password=false WHERE id=$1", id, Analyst); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE app_users SET recovery_email=NULL,reset_digest=NULL,reset_until=NULL,deleted_at=now(),disabled=true,password_hash='',role=$2,must_change_password=false WHERE id=$1", id, Analyst); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, "INSERT INTO app_auth_events(actor_id,subject_id,action) VALUES($1,$2,'account_deleted')", actor, id); err != nil {

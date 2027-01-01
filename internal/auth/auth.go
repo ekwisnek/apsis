@@ -167,7 +167,7 @@ func Manage(ctx context.Context, db *pgxpool.Pool, actor int64, id int64, name, 
 		if oldRole == Admin && !oldDisabled && (disabled || role != Admin) && admins <= 1 {
 			return User{}, ErrConflict
 		}
-		err = tx.QueryRow(ctx, `UPDATE app_users SET role=$2,disabled=$3,password_hash=CASE WHEN $4='' THEN password_hash ELSE $4 END,must_change_password=must_change_password OR $4<>'' WHERE id=$1 RETURNING id,username,role,disabled,must_change_password`, id, role, disabled, hash).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
+		err = tx.QueryRow(ctx, `UPDATE app_users SET reset_digest=NULL,reset_until=NULL,role=$2,disabled=$3,password_hash=CASE WHEN $4='' THEN password_hash ELSE $4 END,must_change_password=must_change_password OR $4<>'' WHERE id=$1 RETURNING id,username,role,disabled,must_change_password`, id, role, disabled, hash).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword)
 		if err == nil && (oldRole != role || oldDisabled != disabled || hash != "") {
 			_, err = tx.Exec(ctx, "DELETE FROM app_sessions WHERE user_id=$1", id)
 		}
@@ -201,7 +201,7 @@ func SetPassword(ctx context.Context, db *pgxpool.Pool, id int64, name, password
 	}
 	defer tx.Rollback(ctx)
 	var target int64
-	err = tx.QueryRow(ctx, `UPDATE app_users SET password_hash=$3,must_change_password=$4 WHERE (id=$1 OR ($1=0 AND username=$2)) AND ($5='' OR password_hash=$5) AND deleted_at IS NULL RETURNING id`, id, Username(name), hash, temporary, oldHash).Scan(&target)
+	err = tx.QueryRow(ctx, `UPDATE app_users SET reset_digest=NULL,reset_until=NULL,password_hash=$3,must_change_password=$4 WHERE (id=$1 OR ($1=0 AND username=$2)) AND ($5='' OR password_hash=$5) AND deleted_at IS NULL RETURNING id`, id, Username(name), hash, temporary, oldHash).Scan(&target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalid
 	}

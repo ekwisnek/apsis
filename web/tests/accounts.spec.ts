@@ -29,3 +29,25 @@ test('local login, profile persistence, administrator user table and logout', as
   await expect(page.locator('#administration-tab')).toBeHidden();
   expect(await page.evaluate(async () => (await fetch('/api/profile')).status)).toBe(401);
 });
+
+test('email signup and recovery return to username sign-in', async ({page}) => {
+  await page.route('**/api/auth/me', route => route.fulfill({json:{user:null,email_enabled:true}}));
+  await page.route('**/api/auth/email', route => {
+    const body = route.request().postDataJSON();
+    return route.fulfill({json:body.code ? {username:'newuser'} : {accepted:true}});
+  });
+  await page.goto('/#profile');
+  for (const reset of [false,true]) {
+    await page.locator(reset?'#forgot':'#signup').click();
+    await page.locator('#account-email').fill('person@example.invalid');
+    await page.getByRole('button',{name:'Send code'}).click();
+    await page.locator('#resend-code').click();
+    await page.locator('#email-code').fill('fixture-code');
+    if (!reset) await page.locator('#signup-name').fill('newuser');
+    await page.locator('#email-password').fill('a long fixture password');
+    await page.locator('#email-confirm').fill('a long fixture password');
+    await page.locator('#email-account [type=submit]').click();
+    await expect(page.locator('#login-username')).toHaveValue('newuser');
+    await expect(page.locator('#profile-status')).toContainText(reset?'Password reset':'Account created');
+  }
+});

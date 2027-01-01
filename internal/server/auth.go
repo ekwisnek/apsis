@@ -93,9 +93,14 @@ func sessionCookie(w http.ResponseWriter, secure bool, token string, remove bool
 	http.SetCookie(w, c)
 }
 func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
+	emailEnabled := registerEmail(mux, db, secure)
 	mux.HandleFunc("GET /api/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		if i := current(r); i != nil {
 			write(w, map[string]any{"user": i.User, "csrf_token": auth.CSRF(i.Token)})
+			return
+		}
+		if emailEnabled {
+			write(w, map[string]any{"user": nil, "email_enabled": true})
 			return
 		}
 		write(w, map[string]any{"user": nil})
@@ -109,39 +114,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 			return
 		}
 		in.Username = auth.Username(in.Username)
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		// Direct peer address only: untrusted forwarded headers cannot evade throttling.
-		tx, err := db.Begin(r.Context())
-		if err != nil {
-			authFailure(w, err)
-			return
-		}
-		defer tx.Rollback(r.Context())
-		for _, bucket := range []struct {
-			key   string
-			limit int
-		}{{"ip:" + auth.Digest(host), 40}, {"user:" + auth.Digest(in.Username), 10}} {
-			var attempts int
-			err = tx.QueryRow(r.Context(), `INSERT INTO app_login_limits(bucket,attempts,expires_at) VALUES($1,1,now()+interval '15 minutes') ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN app_login_limits.expires_at<=now() THEN 1 ELSE app_login_limits.attempts+1 END,expires_at=CASE WHEN app_login_limits.expires_at<=now() THEN now()+interval '15 minutes' ELSE app_login_limits.expires_at END RETURNING attempts`, bucket.key).Scan(&attempts)
-			if err != nil {
-				authFailure(w, err)
-				return
-			}
-			if attempts > bucket.limit {
-				if err = tx.Commit(r.Context()); err != nil {
-					authFailure(w, err)
-					return
-				}
-				w.Header().Set("Retry-After", "900")
-				http.Error(w, "too many sign-in attempts; try again later", 429)
-				return
-			}
-		}
-		if err = tx.Commit(r.Context()); err != nil {
-			authFailure(w, err)
+		if !allowAttempts(w, r, db, "", in.Username, 40, 10) {
 			return
 		}
 		if !passwordSlot(w) {
@@ -150,7 +123,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 		defer func() { <-passwordWork }()
 		var u auth.User
 		var hash string
-		err = db.QueryRow(r.Context(), "SELECT id,username,role,disabled,must_change_password,password_hash FROM app_users WHERE username=$1 AND deleted_at IS NULL", in.Username).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword, &hash)
+		err := db.QueryRow(r.Context(), "SELECT id,username,role,disabled,must_change_password,password_hash FROM app_users WHERE username=$1 AND deleted_at IS NULL", in.Username).Scan(&u.ID, &u.Username, &u.Role, &u.Disabled, &u.MustChangePassword, &hash)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			authFailure(w, err)
 			return
@@ -168,7 +141,7 @@ func registerAuth(mux *http.ServeMux, db *pgxpool.Pool, secure bool) {
 			authFailure(w, err)
 			return
 		}
-		tx, err = db.Begin(r.Context())
+		tx, err := db.Begin(r.Context())
 		if err != nil {
 			authFailure(w, err)
 			return
@@ -341,7 +314,7 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 			http.Error(w, "same-origin request required", 403)
 			return
 		}
-		login := r.URL.Path == "/api/auth/login"
+		publicAuth := r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/email"
 		admin := strings.HasPrefix(r.URL.Path, "/api/admin/") || (mutates && r.URL.Path == "/api/reviews")
 		private := r.URL.Path == "/api/watchlists" || strings.HasPrefix(r.URL.Path, "/api/watchlists/") || r.URL.Path == "/api/alert-rules" || strings.HasPrefix(r.URL.Path, "/api/alert-rules/") || r.URL.Path == "/api/alerts" || strings.HasPrefix(r.URL.Path, "/api/alerts/") || r.URL.Path == "/api/locations" || strings.HasPrefix(r.URL.Path, "/api/locations/") || admin || r.URL.Path == "/api/investigations" || strings.HasPrefix(r.URL.Path, "/api/investigations/") || r.URL.Path == "/api/profile" || r.URL.Path == "/api/auth/logout" || r.URL.Path == "/api/auth/password"
 		if private && i == nil {
@@ -356,7 +329,7 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 			http.Error(w, "administrator role required", 403)
 			return
 		}
-		if mutates && !login {
+		if mutates && !publicAuth {
 			if i == nil {
 				http.Error(w, "sign in required", 401)
 				return
@@ -368,4 +341,43 @@ func withAuth(db *pgxpool.Pool, next http.Handler, secure bool) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func allowAttempts(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool, prefix, key string, peerLimit, keyLimit int) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	// Direct peer address only: untrusted forwarded headers cannot evade throttling.
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		authFailure(w, err)
+		return false
+	}
+	defer tx.Rollback(r.Context())
+	for _, bucket := range []struct {
+		key   string
+		limit int
+	}{{prefix + "ip:" + auth.Digest(host), peerLimit}, {prefix + "user:" + auth.Digest(key), keyLimit}} {
+		var attempts int
+		err = tx.QueryRow(r.Context(), `INSERT INTO app_login_limits(bucket,attempts,expires_at) VALUES($1,1,now()+interval '15 minutes') ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN app_login_limits.expires_at<=now() THEN 1 ELSE app_login_limits.attempts+1 END,expires_at=CASE WHEN app_login_limits.expires_at<=now() THEN now()+interval '15 minutes' ELSE app_login_limits.expires_at END RETURNING attempts`, bucket.key).Scan(&attempts)
+		if err != nil {
+			authFailure(w, err)
+			return false
+		}
+		if attempts > bucket.limit {
+			if err = tx.Commit(r.Context()); err != nil {
+				authFailure(w, err)
+				return false
+			}
+			w.Header().Set("Retry-After", "900")
+			http.Error(w, "too many attempts; try again later", 429)
+			return false
+		}
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		authFailure(w, err)
+		return false
+	}
+	return true
 }

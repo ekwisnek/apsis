@@ -1,6 +1,6 @@
 # Local accounts and application roles
 
-Apsis supports local username/password accounts. Public catalog browsing and analysis remain available without signing in. There is no public registration, SSO, email delivery, or password recovery link. Administrators create accounts and reset passwords in the dedicated Administration workspace. Each signed-in user has a Profile page for their personal details and password. Usernames are case-insensitive, 3–64 ASCII letters/digits/dots/underscores/hyphens, starting with a letter or digit. Passwords require 15 characters and allow up to 1024 UTF-8 bytes; spaces are preserved.
+Apsis supports local username/password accounts. Public catalog browsing and analysis remain available without signing in. Self-registration and recovery through SMTP2GO are optional. Administrators create accounts and reset passwords in the dedicated Administration workspace. Each signed-in user has a Profile page for their personal details and password. Usernames are case-insensitive, 3–64 ASCII letters/digits/dots/underscores/hyphens, starting with a letter or digit. Passwords require 15 characters and allow up to 1024 UTF-8 bytes; spaces are preserved.
 
 ## Create the first administrator
 
@@ -13,13 +13,34 @@ printf '%s\n' "$apsis_password" | docker compose exec -T app apsis account-boots
 unset apsis_password
 ```
 
-Bootstrap only works when there are no accounts, including disabled accounts. It cannot be used to add another administrator later. Sign in using the header button. The administrator can create users, change roles, disable accounts, and issue temporary passwords through **Administration → User management**. New accounts and reset passwords require a change at the next login. Distribute temporary passwords privately. Account creation does not send email.
+Bootstrap only works when there are no accounts, including disabled accounts. It cannot be used to add another administrator later. Sign in using the header button. The administrator can create users, change roles, disable accounts, and issue temporary passwords through **Administration → User management**. New accounts and reset passwords require a change at the next login. Distribute temporary passwords privately. Administrator-created accounts do not receive email.
 
 If the administrator forgets their password, an operator with container/database access can use the same stdin procedure with `account-reset-password --username YOUR_USERNAME`. Recovery revokes sessions and requires another password change at login. It does not enable a disabled account or change its role. Container/database operators remain trusted infrastructure administrators.
 
+## Optional email signup and password reset
+
+Bootstrap the first administrator before enabling signup. Serve Apsis over HTTPS. Verify a sender or domain in SMTP2GO, create a dedicated API key with email sending access, and inject it as `APSIS_SMTP2GO_API_KEY` through your deployment's secret manager. Keep it out of Git, screenshots, tickets and Compose output. Configure the app service and recreate it with the following settings.
+
+```ini
+APSIS_AUTH_COOKIE_SECURE=true
+APSIS_SELF_REGISTRATION=true
+APSIS_EMAIL_FROM=accounts@example.org
+```
+
+Replace the example with your verified sender. Missing credentials, invalid sender syntax or insecure cookie settings keep both features off. Test with a controlled mailbox before opening access. Check SMTP2GO activity and sending quotas if mail is missing. Apsis uses the HTTPS send API with a 10-second timeout. Delivery is asynchronous and best effort, without a durable queue. Resending replaces the previous code. Confirmations do not affect a successful transaction.
+
+1. Choose **Sign in → Create account**. Request a code and paste it into the form, then choose a username and password. Only completed signups create accounts. Each case-insensitive recovery address can register one public analyst.
+2. Sign in with the username. The verified address stays separate from the editable, unverified profile email. Changing or enrolling a recovery address is outside this feature. Treat continued control of the original mailbox as essential. If access is lost or compromised, ask an administrator to disable the account.
+3. Choose **Forgot password?** and enter the signup address. A valid code and new password revoke all sessions. Sign in again. Signup and reset each send a confirmation. Administrators, accounts with temporary passwords and accounts without a verified address use the existing administrator or CLI procedure.
+4. Administrative account updates and password changes cancel pending resets. Disabled accounts cannot recover. Deletion clears the recovery address and releases it for a new registration, while the original username stays reserved.
+
+The same-origin JSON endpoint `POST /api/auth/email` accepts `action` (signup or reset) and `email`. Submit again with `code`, `password` and, for signup, `username`. Requests return a generic acknowledgment regardless of eligibility. Codes are random, single-use, stored as digests and expire after 20 minutes. Each 15-minute window allows three sends per address and 30 per direct peer, plus 12 completion attempts per address and 60 per peer. Configure ingress limits and provider quotas for public deployments. Expired signup digests are pruned on subsequent signup requests.
+
+The startup migration adds nullable recovery columns and a signup code table. No existing profile data is copied. To roll back, disable `APSIS_SELF_REGISTRATION` and recreate the app. Existing logins continue working. Keep the additive schema and run the current version for deletion so it clears recovery data.
+
 ## Profile and Administration workspaces
 
-Click your username in the header to open **Your profile** (`#profile`). Anonymous visitors see the sign-in form there. Password changes require the current password, revoke every session, and return the user to sign-in. Temporary-password users are directed to Profile and must change their password before editing personal details or using administrative features. Forgotten passwords still require an administrator or CLI recovery; no email recovery or delivery service is introduced.
+Click your username in the header to open **Your profile** (`#profile`). Anonymous visitors see the sign-in form there. Password changes require the current password, revoke every session, and return the user to sign-in. Temporary-password users are directed to Profile and must change their password before editing personal details or using administrative features.
 
 Profiles contain optional display name, first name, last name, contact email, phone, organization, and job title, plus an IANA time zone (default UTC). These details are stored privately for future alerts, notifications, and reports. Email is unverified, does not identify the login account, and does not need to be unique. Saving contact information does not enable notifications. Orbital analysis timestamps remain UTC. Input is length-limited and validated on the server, including email syntax and named time zones. The Go binary embeds the time-zone database, so validation also works in the minimal container.
 

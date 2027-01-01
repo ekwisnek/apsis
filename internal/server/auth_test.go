@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestAccountLifecycle(t *testing.T) {
+func accountDB(t *testing.T) *pgxpool.Pool {
 	url := os.Getenv("APSIS_TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("APSIS_TEST_DATABASE_URL not set")
@@ -27,12 +27,12 @@ func TestAccountLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	t.Cleanup(root.Close)
 	schema := fmt.Sprintf("auth_test_%d", time.Now().UnixNano())
 	if _, err = root.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer root.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+	t.Cleanup(func() { root.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") })
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		t.Fatal(err)
@@ -42,10 +42,16 @@ func TestAccountLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close)
 	if err = catalog.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestAccountLifecycle(t *testing.T) {
+	ctx := context.Background()
+	db := accountDB(t)
 	const adminPass = "a strong administrator password"
 	admin, err := auth.Bootstrap(ctx, db, "Owner", adminPass)
 	if err != nil {
