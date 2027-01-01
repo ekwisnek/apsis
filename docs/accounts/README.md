@@ -19,7 +19,7 @@ If the administrator forgets their password, an operator with container/database
 
 ## Optional email signup and password reset
 
-Bootstrap the first administrator before enabling signup. Serve Apsis over HTTPS. Verify a sender or domain in SMTP2GO, create a dedicated API key with email sending access, and inject it as `APSIS_SMTP2GO_API_KEY` through your deployment's secret manager. Keep it out of Git, screenshots, tickets and Compose output. Configure the app service and recreate it with the following settings.
+For homelab-k3s, follow the [Kubernetes email rollout](../../deploy/kubernetes/README.md#optional-account-email). Bootstrap the first administrator before enabling signup. Serve Apsis over HTTPS. Verify a sender or domain in SMTP2GO, create a dedicated API key with email sending access, and inject it as `APSIS_SMTP2GO_API_KEY` through your deployment's secret manager. Keep it out of Git, screenshots, tickets and Compose output. Configure the app service and recreate it with the following settings.
 
 ```ini
 APSIS_AUTH_COOKIE_SECURE=true

@@ -143,3 +143,46 @@ unset apsis_password
 See [accounts](../../docs/accounts/README.md) for recovery. The catalog starts
 empty. Alerts and retention use the same files as Compose. Run approved CLI imports with
 `k exec deployment/apsis -- apsis ...`.
+
+## Optional account email
+
+Deploy an image with [email signup and recovery](../../docs/accounts/README.md#optional-email-signup-and-password-reset)
+and bootstrap the administrator first. The Deployment already enables secure
+cookies. Without the optional `apsis-email` Secret, signup and email recovery
+stay off. The ingestion Secret and its sync script are independent.
+
+Allow DNS and outbound HTTPS to `api.smtp2go.com` from the app. Verify your
+sender in SMTP2GO. Add these settings to the private, ignored root `.env` using
+a dedicated send key. Replace the example sender and fill in the key locally.
+
+```ini
+APSIS_SELF_REGISTRATION=true
+APSIS_EMAIL_FROM=accounts@example.org
+APSIS_SMTP2GO_API_KEY=
+```
+
+To enable email or rotate the key, run from the repository root. The script
+uses Compose and jq to sync and verify only those three settings. Kustomize
+renders Secret references only. Restarting the single replica briefly interrupts
+service. Environment changes take effect when the pod is replaced.
+
+```bash
+./deploy/kubernetes/email-secret.sh &&
+  kubectl --context homelab-k3s -n apsis rollout restart deployment/apsis &&
+  kubectl --context homelab-k3s -n apsis rollout status deployment/apsis
+```
+
+Check **Create account** and **Forgot password?** through the HTTPS gateway.
+Use a controlled inbox to test resend, signup, reset and both confirmations.
+Verify the old session expires. Apply public proxy rate limits because the
+gateway shares the app's peer budget. After rotation, revoke the old key.
+
+To disable both flows, remove the email settings from the local file and run
+the following. Editing `.env` alone leaves the live Secret unchanged. Existing
+accounts can still sign in and use administrator recovery.
+
+```bash
+kubectl --context homelab-k3s -n apsis delete secret apsis-email --ignore-not-found &&
+  kubectl --context homelab-k3s -n apsis rollout restart deployment/apsis &&
+  kubectl --context homelab-k3s -n apsis rollout status deployment/apsis
+```
